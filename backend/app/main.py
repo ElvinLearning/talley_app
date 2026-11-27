@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field
 from .db import connect, init_db
 from .auth import admin, router as auth_router
 from .workflow import router as workflow_router
+from .walkthroughs import router as walkthrough_router
+from .receipts import router as receipts_router
 from .bootstrap import initialize
 from .assistant import router as assistant_router
 from .ai import router as ai_router
@@ -65,6 +67,8 @@ async def security_headers(request: Request, call_next):
     return response
 
 public_app.include_router(auth_router)
+public_app.include_router(walkthrough_router)
+public_app.include_router(receipts_router)
 public_app.include_router(workflow_router)
 public_app.include_router(assistant_router)
 public_app.include_router(ai_router)

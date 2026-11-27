@@ -1,3 +1,4 @@
+import JobReceipts from '../components/JobReceipts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MapPin } from 'lucide-react'
 import ActivityList from '../components/ActivityList'
@@ -104,6 +105,7 @@ export default function BoardPage({ boardId }) {
         <div style={{ gridArea: 'customer' }} className="hidden" />
         <div className="min-w-0 space-y-5" style={{ gridArea: 'main' }}>
           <ProjectTasks board={board} team={team} reload={load} openTask={openTask} onOpenTask={setOpenTask} />
+          <JobReceipts boardId={board.id} />
           <ActivityList entries={board.activity} />
         </div>
         <div className="min-w-0 space-y-5" style={{ gridArea: 'side' }}>

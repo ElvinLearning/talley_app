@@ -358,3 +358,69 @@ def test_field_preview_is_read_only_redacted_and_admin_only(client):
     assert client.get('/api/boards/999999/field-preview').status_code == 404
     login(client, 'worker.demo')
     assert client.get(f'/api/boards/{bid}/field-preview').status_code == 403
+
+
+def test_walkthrough_intake_booking_and_retries(client, monkeypatch):
+    from uuid import uuid4
+    body = dict(request_key=str(uuid4()), name="Test Client", email="walk@example.test", phone="",
+                address="100 Example St", scope="Remodel a sample kitchen.", project_type="Kitchen",
+                timeline="Within 3 months", budget="Still deciding")
+    url = "https://calendar.google.com/calendar/appointments/schedules/test-schedule"
+    assert client.put("/api/walkthroughs/settings", json={"booking_url": "https://calendar.google.com/other"}).status_code == 422
+    assert client.put("/api/walkthroughs/settings", json={"booking_url": url}).status_code == 200
+    client.cookies.clear()
+    assert client.get("/api/walkthroughs").status_code == 401
+    for _ in range(2):
+        result = client.post("/api/public/walkthrough", json=body)
+        assert result.status_code == 201 and result.json()["booking_url"] == url
+    login(client)
+    rows = client.get("/api/walkthroughs").json()["requests"]
+    assert len(rows) == 1
+    job = client.get("/api/jobs/" + str(rows[0]["id"])).json()
+    assert job["status"] == "lead" and "Within 3 months" in job["scope"] and "Still deciding" in job["scope"]
+    assert job["customer"]["email"] == body["email"]
+    client.put("/api/walkthroughs/settings", json={"booking_url": ""})
+    body["request_key"] = str(uuid4())
+    assert client.post("/api/public/walkthrough", json=body).json()["booking_url"] == ""
+    monkeypatch.setenv("DEMO_SKIP_LOGIN", "1")
+    body["request_key"] = str(uuid4())
+    assert client.post("/api/public/walkthrough", json=body).json()["demo"]
+    assert client.get("/api/walkthroughs").json()["requests"][0]["contact"] == "Jordan Example"
+
+
+def test_receipts_spend_photo_retry_and_assignment_boundaries(client, monkeypatch):
+    from io import BytesIO
+    from uuid import uuid4
+    from PIL import Image
+    image = BytesIO()
+    Image.new("RGB", (64, 32), "white").save(image, "PNG")
+    board = client.post("/api/boards", json={"name": "Example property"}).json()["id"]
+    worker = next(w for w in client.get("/api/workers").json() if w["name"] == "Demo field worker")
+    client.put(f"/api/boards/{board}/assignments", json={"user_ids": [worker["id"]]})
+    path = f"/api/work/{board}/receipts"
+    fields = dict(request_key=str(uuid4()), vendor="Test Supply", purchased_on="2026-11-26", amount_cents="1099")
+    def upload(data):
+        return client.post(path, data=fields, files={"photo": ("sample.png", data, "image/png")})
+    login(client, "worker.demo")
+    assert upload(b"bad image").status_code == 422
+    row = upload(image.getvalue())
+    assert row.status_code == 201, row.text
+    image_url = f"{path}/{row.json()['id']}/photo"
+    assert upload(image.getvalue()).json() == row.json()
+    assert client.get(path).json()["total_cents"] == 1099
+    login(client, "other.demo")
+    assert client.get(path).status_code == 404 and client.get(image_url).status_code == 404
+    assert upload(image.getvalue()).status_code == 404
+    login(client)
+    assert client.get(image_url).headers["content-type"] == "image/jpeg"
+    assert client.get(path).json()["items"][0]["submitted_by"] == "Demo field worker"
+    client.put(f"/api/boards/{board}/assignments", json={"user_ids": []})
+    login(client, "worker.demo")
+    assert client.get(image_url).status_code == 404
+    client.cookies.clear()
+    monkeypatch.setenv("DEMO_SKIP_LOGIN", "1")
+    assert client.get(path).json()["count"] == 0
+    assert client.get(image_url).status_code == 404 and upload(image.getvalue()).status_code == 403
+    for _ in range(2):
+        assert client.post(path + "/sample", json={"request_key": str(uuid4())}).status_code == 201
+    assert client.get(path).json()["total_cents"] == 4872

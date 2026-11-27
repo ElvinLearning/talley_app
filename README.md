@@ -295,3 +295,28 @@ records are sent to the model.
   capped at 600 tokens.
 
 Endpoints: `GET /api/ai/status`, `GET /api/ai/models`, `POST /api/ai/chat`.
+
+## Property walkthroughs and job receipts
+
+Open **Today → Property walkthroughs** to share the client questionnaire
+(`#/request-walkthrough`) and review new leads. The form records the client's
+contact details, property address, scope, timeline and budget in a single transaction.
+In the private office, save Anthony’s Google appointment schedule or Calendly URL
+on this page. An initial default can also be set with `TALLEY_WALKTHROUGH_BOOKING_URL`.
+After intake, the client selects and confirms an available appointment with the
+provider. Without a booking link, the office follows up on the request manually.
+The app tracks the inquiry and does not infer a confirmed booking from a click.
+
+Assigned crew can open **My jobs → job → Add receipt** on their phone, take or
+choose a photo, enter the supplier, total and purchase date, and save it to the
+current job. The office job and project board display receipt spend, the photo
+and the submitter. The open ledger refreshes every ten seconds. Task commitments
+and receipt spend are kept separate because they may describe the same purchase.
+Receipt images are normalized JPEGs stored with the entry in the existing SQLite
+database and included in its backups. Workers can only read their own receipts
+on currently assigned projects.
+
+On a login-free demo, the public questionnaire uses fictional contact and scope
+fields, never sends a visitor to a live calendar, and the guest office can add
+and view only sample receipts. Sign in to try a camera upload with a synthetic
+receipt. Use a private workspace for real clients and purchases.

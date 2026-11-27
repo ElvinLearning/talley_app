@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { BookOpen, ClipboardList, LogOut, Sparkles, Sunrise, TrendingUp, Users } from 'lucide-react'
+import { WalkthroughIntake, WalkthroughOffice } from './pages/WalkthroughIntake'
 import TodayPage from './pages/TodayPage'
 import AssistantPage from './pages/AssistantPage'
 import AiTestPage from './pages/AiTestPage'
@@ -98,6 +99,7 @@ function NotFound({ home }) {
 
 function adminRoute(parts) {
   const [section, id, sub, subId, leaf] = parts
+  if (section === 'walkthroughs' && parts.length === 1) return { key: 'today', title: 'Property walkthroughs', view: <WalkthroughOffice /> }
   if (section === 'guide' && parts.length === 1) return { key: 'guide', title: 'Walkthrough', view: <WalkthroughPage /> }
   if (section === 'field-preview' && /^\d+$/.test(id || '') && parts.length === 2) return { key: 'guide', title: 'Field preview', view: <WorkerJob key={`preview-${id}`} boardId={Number(id)} preview /> }
   if (!section || (section === 'today' && parts.length === 1)) return { key: 'today', title: 'Today', view: <TodayPage /> }
@@ -174,6 +176,8 @@ export default function App() {
     main.current.scrollTop = 0
     main.current.focus({ preventScroll: true })
   }, [path])
+
+  if (path === '/request-walkthrough') return <WalkthroughIntake />
 
   if (user === undefined) {
     return (

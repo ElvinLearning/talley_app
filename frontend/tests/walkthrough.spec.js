@@ -183,7 +183,8 @@ test('workers get only field steps and the guide never requests office data', as
   await panel(page).getByRole('button', { name: 'Finish', exact: true }).click()
   await noOverflow(page)
   expect(requests.every(request => request.method === 'GET')).toBeTruthy()
-  expect(requests.every(request => /^\/api\/(auth\/me|work(?:\/\d+)?)$/.test(request.path))).toBeTruthy()
+  const fieldPaths = ['/api/auth/me', '/api/work', `/api/work/${records.board.id}`, `/api/work/${records.board.id}/receipts`]
+  expect(requests.every(request => fieldPaths.includes(request.path))).toBeTruthy()
 })
 
 test('missing records and failed link discovery have honest fallbacks and a working retry', async ({ page }) => {
