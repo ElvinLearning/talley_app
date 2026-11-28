@@ -177,7 +177,7 @@ export default function App() {
     main.current.focus({ preventScroll: true })
   }, [path])
 
-  if (path === '/request-walkthrough') return <WalkthroughIntake />
+  if (path === '/property-visit' || path === '/request-walkthrough') return <WalkthroughIntake key={path} clientVisit={path === '/property-visit'} />
 
   if (user === undefined) {
     return (
