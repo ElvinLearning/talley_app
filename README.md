@@ -298,14 +298,15 @@ Endpoints: `GET /api/ai/status`, `GET /api/ai/models`, `POST /api/ai/chat`.
 
 ## Property walkthroughs and job receipts
 
-Open **Today → Property walkthroughs** to share the client questionnaire
-(`#/request-walkthrough`) and review new leads. The form records the client's
-contact details, property address, scope, timeline and budget in a single transaction.
-In the private office, save Anthony’s Google appointment schedule or Calendly URL
-on this page. An initial default can also be set with `TALLEY_WALKTHROUGH_BOOKING_URL`.
-After intake, the client selects and confirms an available appointment with the
-provider. Without a booking link, the office follows up on the request manually.
-The app tracks the inquiry and does not infer a confirmed booking from a click.
+The website opens `#/property-visit`. Clients complete the questionnaire and choose
+a 30-minute walkthrough in Eastern time. Submission saves a lead and a requested
+meeting together. The login-free demo uses fictional contact details and a sample
+address in the shared workspace.
+
+Open **Calendar** to browse the month, add an office meeting, confirm a requested
+visit or cancel a meeting. **Today** shows the next three meetings and requests.
+The calendar uses the app's own database. Calendar actions do not issue external
+invitations. The existing `#/request-walkthrough` intake remains available.
 
 Assigned crew can open **My jobs → job → Add receipt** on their phone, take or
 choose a photo, enter the supplier, total and purchase date, and save it to the

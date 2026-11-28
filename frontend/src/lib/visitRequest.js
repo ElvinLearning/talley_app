@@ -29,16 +29,20 @@ function easternInstant(day, time) {
   return matches[0]
 }
 
-export function visitCalendarUrl(form, day, time, now = new Date()) {
+export function meetingStart(day, time, now = new Date()) {
   const start = easternInstant(day, time)
-  if (start <= now) throw new Error('Choose a future date and time for the property visit.')
-  const end = new Date(start.getTime() + 30 * 60000)
-  const stamp = date => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
-  const url = new URL('https://calendar.google.com/calendar/render')
-  url.search = new URLSearchParams({
-    action: 'TEMPLATE', text: 'Proposed property walkthrough · A E Talley Construction',
-    dates: stamp(start) + '/' + stamp(end), ctz: VISIT_TIME_ZONE, add: VISIT_EMAIL,
-    location: form.address, details: visitSummary(form) + '\n\nRequested visit. Please confirm the time.',
-  }).toString()
-  return url.href
+  if (start <= now) throw new Error('Choose a future date and time.')
+  return start.toISOString()
+}
+
+export function easternDay(instant = new Date()) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: VISIT_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant)
+}
+
+export function meetingTime(seconds) {
+  return new Intl.DateTimeFormat('en-US', { timeZone: VISIT_TIME_ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(seconds * 1000))
+}
+
+export function dayLabel(iso, options = { weekday: 'long', month: 'long', day: 'numeric' }) {
+  return new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { ...options, timeZone: 'UTC' })
 }

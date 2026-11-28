@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, ClipboardList, Plus, RefreshCw, Sunrise } from 'lucide-react'
+import { CalendarBrief } from './CalendarPage'
 import NewJobSheet from '../components/NewJobSheet'
 import { Alert, EmptyState, LoadError, Loading, StageChip } from '../components/ui'
 import { request } from '../lib/api'
@@ -37,6 +38,7 @@ export default function TodayPage() {
       </div>
       <div className="blueprint" aria-hidden="true"><span /><span /><span /></div>
     </section>
+    <CalendarBrief revision={updated?.getTime()} />
     <a href={href('/walkthroughs')} className="card flex items-center justify-between gap-3 mt-4 px-4 py-3 hover:bg-paper"><span><span className="font-semibold text-maroon">Property walkthroughs</span><span className="block text-sm text-steel">Review client requests and share the questionnaire.</span></span><ArrowRight size={18} className="shrink-0 text-maroon" /></a>
     <a href={href('/guide')} className="card flex items-center justify-between gap-3 mt-4 px-4 py-3 hover:bg-paper"><span><span className="font-semibold text-maroon">New here? Take the walkthrough</span><span className="block text-xs text-steel mt-0.5">Follow the real screens, one step at a time.</span></span><ArrowRight size={18} className="shrink-0 text-maroon" aria-hidden="true" /></a>
     <div className="grid grid-cols-3 gap-2 sm:gap-4 my-5" aria-label="Workspace summary">

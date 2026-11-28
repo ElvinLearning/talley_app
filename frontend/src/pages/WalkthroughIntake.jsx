@@ -30,9 +30,9 @@ export function WalkthroughIntake({ clientVisit = false }) {
     event.preventDefault()
     if (busy) return
     const form = Object.fromEntries(new FormData(event.currentTarget))
-    if (clientVisit) setDetails(form)
-    if (clientVisit && config.demo) {
-      setResult({ handoff: true, recorded: false })
+    if (clientVisit) {
+      setDetails(form)
+      setResult({ handoff: true })
       return
     }
     key.current ??= crypto.randomUUID()
@@ -40,7 +40,7 @@ export function WalkthroughIntake({ clientVisit = false }) {
     setError('')
     try {
       const response = await send('/public/walkthrough', 'POST', { ...form, request_key: key.current })
-      setResult(clientVisit && !response.booking_url ? { handoff: true, recorded: true } : response)
+      setResult(response)
     }
     catch (err) { setError(err.message) }
     finally { setBusy(false) }
@@ -49,10 +49,10 @@ export function WalkthroughIntake({ clientVisit = false }) {
   return <main className="min-h-dvh bg-sand px-4 py-8 sm:py-14">
     <div className="mx-auto max-w-xl">
       <header className="mb-7 flex items-center gap-3"><Logo size={44} /><span className="font-semibold">A E Talley Construction</span></header>
-      {result?.handoff ? <VisitHandoff details={details} recorded={result.recorded} onBack={result.recorded ? undefined : () => setResult(null)} /> : result ? <section className="card p-6 sm:p-8" aria-live="polite">
+      {result?.handoff ? <VisitHandoff details={details} config={config} onBack={() => setResult(null)} /> : result ? <section className="card p-6 sm:p-8" aria-live="polite">
         <CheckCircle2 className="mb-4 text-ok" size={32} />
         <h1 className="page-title">{result.demo ? 'Sample request saved' : 'Walkthrough request received'}</h1>
-        <p className="my-4 text-steel">{result.demo ? 'The sample lead is in the demo workspace. In the private workspace, clients can now choose a time on the office calendar once a booking link is connected.' : result.booking_url ? 'Choose an available time on our booking calendar to confirm your property visit.' : 'Our office will review your project and contact you to arrange a visit. A date has not been set yet.'}</p>
+        <p className="my-4 text-steel">{result.demo ? 'The sample lead is in the demo workspace.' : result.booking_url ? 'Choose an available time on our booking calendar to confirm your property visit.' : 'Our office will review your project and contact you to arrange a visit. A date has not been set yet.'}</p>
         {result.booking_url && <a className="btn-primary" href={result.booking_url}>Choose a walkthrough time</a>}
         {result.demo && <a className="btn-ghost" href={href('/walkthroughs')}>View sample request in the office</a>}
       </section> : <>
@@ -71,9 +71,9 @@ export function WalkthroughIntake({ clientVisit = false }) {
               <Field label={label}><select className="field" name={name} required defaultValue={initial?.[name] || ''}><option value="" disabled>Select one</option>{options.map(option => <option key={option}>{option}</option>)}</select></Field>
               {index === 0 && <Field label="What would you like us to look at?"><textarea className="field" name="scope" required minLength={10} maxLength={2500} rows={3} readOnly={sampleMode} defaultValue={initial?.scope} /></Field>}
             </div>)}
-            {clientVisit && config.demo && <p className="text-sm text-steel">Next, send your request to Anthony by calendar invitation or email.</p>}
+            {clientVisit && config.demo && <p className="text-sm text-steel">The shared demo saves the visit time and project type with sample contact and property details.</p>}
             <Alert message={error} />
-            <button className="btn-primary w-full" disabled={busy}>{busy ? 'Submitting…' : sampleMode ? 'Submit sample request' : clientVisit && config.demo ? 'Continue to visit request' : 'Request walkthrough'}</button>
+            <button className="btn-primary w-full" disabled={busy}>{busy ? 'Submitting…' : sampleMode ? 'Submit sample request' : clientVisit ? 'Choose a visit time' : 'Request walkthrough'}</button>
           </form>}
       </>}
     </div>
@@ -82,32 +82,17 @@ export function WalkthroughIntake({ clientVisit = false }) {
 
 export function WalkthroughOffice() {
   const [data, setData] = useState(null)
-  const [url, setUrl] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState(false)
   async function load() {
     try {
       const response = await request('/walkthroughs')
       setData(response)
-      setUrl(response.booking_url)
       setError('')
     } catch (err) { setError(err.message) }
   }
   useEffect(() => { load() }, [])
   const intake = new URL(href('/property-visit'), window.location.href).href
-  async function save(event) {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    setMessage('')
-    try {
-      const response = await send('/walkthroughs/settings', 'PUT', { booking_url: url.trim() })
-      setData({ ...data, booking_url: response.booking_url })
-      setMessage(response.booking_url ? 'Booking calendar saved.' : 'Booking calendar removed.')
-    } catch (err) { setError(err.message) }
-    finally { setBusy(false) }
-  }
   async function copy() {
     try { await navigator.clipboard.writeText(intake); setMessage('Questionnaire link copied.') }
     catch { setError('Open the questionnaire and copy the address from your browser.') }
@@ -123,8 +108,8 @@ export function WalkthroughOffice() {
       </section>
       <section className="card p-5">
         <h2 className="section-title flex items-center gap-2"><CalendarDays size={19} />Booking calendar</h2>
-        {data.demo ? <p className="mt-2 text-steel">For a real visit, clients can propose a time to Anthony by Google Calendar or email. Anthony confirms the visit when he receives the request.</p> :
-          <form onSubmit={save} className="mt-3 space-y-3"><Field label="Appointment booking link" hint="Clients see this link after submitting the questionnaire. Leave it empty for office follow-up." type="url" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://" maxLength={1500} /><button className="btn-ghost" disabled={busy}>Save calendar</button></form>}
+        <p className="mt-2 text-steel">Review requested visit times and add office meetings to the shared Talley calendar.</p>
+        <a className="btn-ghost mt-3" href={href('/calendar')}>Open calendar</a>
       </section>
       <Alert message={error} /><Alert message={message} tone="ok" />
       <section className="card p-5">

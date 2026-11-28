@@ -8,9 +8,10 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from .auth import admin
+from .calendar import add_meeting
 from .db import connect
 from .estimating import StrictModel
 from .workflow import now
@@ -34,6 +35,7 @@ class Inquiry(StrictModel):
     phone: str = Field(default="", max_length=40)
     address: str = Field(min_length=5, max_length=300)
     scope: str = Field(min_length=10, max_length=2500)
+    visit_start: AwareDatetime | None = None
     project_type: ProjectType
     timeline: Timing
     budget: Budget
@@ -89,6 +91,9 @@ def submit(inquiry: Inquiry, request: Request):
         job = conn.execute("""INSERT INTO jobs(customer_id,name,address,scope,status,created_at,updated_at)
                               VALUES(?,?,?,?,'lead',?,?)""",
                            (customer, f"Walkthrough · {inquiry.project_type}", contact["address"], scope, stamp, stamp)).lastrowid
+        if inquiry.visit_start:
+            add_meeting(conn, "visit:" + key, f"{inquiry.project_type} walkthrough", inquiry.visit_start, 30,
+                        contact["address"], "", "requested", job)
         conn.execute("INSERT INTO walkthrough_requests VALUES (?,?,?,?)", (key, job, client_hash, stamp))
         return result
 

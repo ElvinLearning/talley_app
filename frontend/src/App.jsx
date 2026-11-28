@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { BookOpen, ClipboardList, LogOut, Sparkles, Sunrise, TrendingUp, Users } from 'lucide-react'
+import { BookOpen, CalendarDays, ClipboardList, LogOut, Sparkles, Sunrise, TrendingUp, Users } from 'lucide-react'
 import { WalkthroughIntake, WalkthroughOffice } from './pages/WalkthroughIntake'
+import CalendarPage from './pages/CalendarPage'
 import TodayPage from './pages/TodayPage'
 import AssistantPage from './pages/AssistantPage'
 import AiTestPage from './pages/AiTestPage'
@@ -74,6 +75,7 @@ function Login({ onLogin, notice, overlay = false }) {
 
 const NAV = [
   { key: 'today', path: '/today', label: 'Today', Icon: Sunrise },
+  { key: 'calendar', path: '/calendar', label: 'Calendar', Icon: CalendarDays },
   { key: 'jobs', path: '/jobs', label: 'Jobs', Icon: ClipboardList },
   { key: 'crew', path: '/crew', label: 'Crew', Icon: Users },
   { key: 'overview', path: '/overview', label: 'Overview', Icon: TrendingUp },
@@ -99,6 +101,11 @@ function NotFound({ home }) {
 
 function adminRoute(parts) {
   const [section, id, sub, subId, leaf] = parts
+  if (section === 'calendar' && parts.length <= 2) {
+    const validDay = id && /^\d{4}-\d{2}-\d{2}$/.test(id) && Number.isFinite(Date.parse(id)) && new Date(id).toISOString().slice(0, 10) === id
+    if (id && !validDay) return null
+    return { key: 'calendar', title: 'Calendar', view: <CalendarPage key={id || 'month'} initialDay={id} /> }
+  }
   if (section === 'walkthroughs' && parts.length === 1) return { key: 'today', title: 'Property walkthroughs', view: <WalkthroughOffice /> }
   if (section === 'guide' && parts.length === 1) return { key: 'guide', title: 'Walkthrough', view: <WalkthroughPage /> }
   if (section === 'field-preview' && /^\d+$/.test(id || '') && parts.length === 2) return { key: 'guide', title: 'Field preview', view: <WorkerJob key={`preview-${id}`} boardId={Number(id)} preview /> }
@@ -300,7 +307,7 @@ export default function App() {
                     key={key}
                     href={href(to)}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-2 pt-1.5 text-xs font-semibold ${
+                    className={`flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 pt-1.5 text-xs font-semibold ${
                       active ? 'text-maroon' : 'text-steel'
                     }`}
                   >

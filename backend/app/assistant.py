@@ -59,8 +59,8 @@ def integrations():
                          description="Approval and project events are recorded locally. No financial records are sent."),
                     dict(id="phone", name="Calls & lead capture", status="not_connected",
                          description="Phone screening needs a provider connection and a tested human handoff."),
-                    dict(id="calendar", name="Calendar", status="not_connected",
-                         description="Task dates stay in this workspace until a calendar is connected."),
+                    dict(id="calendar", name="External calendar", status="not_connected",
+                         description="Meetings and walkthrough requests are saved on the Talley calendar."),
                 ])
 
 

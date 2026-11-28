@@ -424,3 +424,36 @@ def test_receipts_spend_photo_retry_and_assignment_boundaries(client, monkeypatc
     for _ in range(2):
         assert client.post(path + "/sample", json={"request_key": str(uuid4())}).status_code == 201
     assert client.get(path).json()["total_cents"] == 4872
+
+
+def test_shared_calendar_office_and_website(client):
+    from uuid import uuid4
+    from datetime import datetime, timedelta, timezone
+    start = (datetime.now(timezone.utc) + timedelta(days=4)).replace(hour=17, minute=0, second=0, microsecond=0)
+    slot = {"request_key": str(uuid4()), "title": "Test meeting", "starts_at": start.isoformat(), "duration_minutes": 30}
+    row = client.post("/api/calendar", json=slot)
+    assert row.status_code == 201, row.text
+    assert client.post("/api/calendar", json=slot).json() == row.json()
+    conflict = {**slot, "request_key": str(uuid4())}
+    assert client.post("/api/calendar", json=conflict).status_code == 409
+    body = dict(request_key=str(uuid4()), name="Example client", email="visit@example.test",
+                address="10 Example St", scope="Walk the proposed addition.", project_type="Addition",
+                timeline="Planning ahead", budget="Still deciding", visit_start=start.isoformat())
+    client.cookies.clear()
+    assert client.get("/api/calendar/upcoming").status_code == 401
+    assert client.post("/api/public/walkthrough", json=body).status_code == 409
+    body["visit_start"] = (start + timedelta(minutes=30)).isoformat()
+    for _ in range(2):
+        assert client.post("/api/public/walkthrough", json=body).status_code == 201
+    login(client)
+    result = client.get("/api/calendar", params={"start": start.date(), "end": (start+timedelta(days=1)).date()}).json()
+    assert [r["status"] for r in result] == ["scheduled", "requested"]
+    assert len(client.get("/api/walkthroughs").json()["requests"]) == 1
+    visit = result[1]
+    assert visit["job_id"] and visit["location"] == body["address"]
+    assert client.patch(f"/api/calendar/{visit['id']}", json={"status": "scheduled"}).status_code == 200
+    client.patch(f"/api/calendar/{row.json()['id']}", json={"status": "cancelled"})
+    assert [m["id"] for m in client.get("/api/calendar/upcoming").json()] == [visit["id"]]
+    login(client, "worker.demo")
+    assert client.get("/api/calendar/upcoming").status_code == 403
+    assert client.post("/api/calendar", json=slot).status_code == 403

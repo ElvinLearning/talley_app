@@ -1,38 +1,52 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Alert, Field } from './ui'
-import { VISIT_EMAIL, visitCalendarUrl, visitSummary } from '../lib/visitRequest'
+import { send } from '../lib/api'
+import { VISIT_EMAIL, dayLabel, easternDay, meetingStart, meetingTime, visitSummary } from '../lib/visitRequest'
 
-export default function VisitHandoff({ details, recorded, onBack }) {
+export default function VisitHandoff({ details, config, onBack }) {
   const [error, setError] = useState('')
-  const [draft, setDraft] = useState('')
+  const [saved, setSaved] = useState(null)
+  const [busy, setBusy] = useState(false)
   const [date, setDate] = useState('')
   const [time, setTime] = useState('')
-  const summary = visitSummary(details)
-  const email = 'mailto:' + VISIT_EMAIL + '?subject=' + encodeURIComponent('Property walkthrough request · ' + details.project_type) +
-    '&body=' + encodeURIComponent(summary + (date && time ? '\nPreferred visit: ' + date + ' at ' + time + ' Eastern time' : '') + '\n\nPlease contact me to confirm a visit.')
-  function prepare(event) {
+  const key = useRef(null)
+  async function submit(event) {
     event.preventDefault()
-    try { setDraft(visitCalendarUrl(details, date, time)); setError('') }
-    catch (err) { setError(err.message); setDraft('') }
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const start = meetingStart(date, time)
+      key.current ??= crypto.randomUUID()
+      await send('/public/walkthrough', 'POST', { ...details, ...(config.demo ? config.sample : {}),
+        visit_start: start, request_key: key.current })
+      setSaved(new Date(start).getTime() / 1000)
+    } catch (err) { setError(err.message) }
+    finally { setBusy(false) }
+  }
+  if (saved) {
+    const when = dayLabel(date) + ' at ' + meetingTime(saved) + ' Eastern'
+    const email = 'mailto:' + VISIT_EMAIL + '?subject=' + encodeURIComponent('Walkthrough request · ' + details.project_type) +
+      '&body=' + encodeURIComponent(visitSummary(details) + '\nRequested visit: ' + when)
+    return <section className="card space-y-4 p-6 sm:p-8" aria-live="polite">
+      <p className="eyebrow text-maroon">Talley calendar</p>
+      <h1 className="page-title">Walkthrough requested</h1>
+      <p className="font-semibold">{when}</p>
+      <p className="text-steel">Your time is on the calendar for office review.</p>
+      {config.demo && <><p className="text-sm text-steel">The shared demo uses sample contact details. For a real visit, send Anthony your details so he can follow up.</p><a className="btn-ghost" href={email}>Email project details</a></>}
+    </section>
   }
   return <section className="card space-y-5 p-6 sm:p-8">
-    <h1 className="page-title">Propose a walkthrough time</h1>
-    <p className="text-steel">{recorded ? 'The office has received your project details. ' : ''}Choose a time to propose to Anthony for a 30-minute visit to {details.address}. He’ll confirm availability with you.</p>
-    <form className="space-y-4" onSubmit={prepare}>
+    <h1 className="page-title">Request a walkthrough time</h1>
+    <p className="text-steel">Choose a time for a 30-minute visit to {details.address}. The office will review the request on the Talley calendar.</p>
+    <form className="space-y-4" onSubmit={submit}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Preferred date" type="date" required value={date} onChange={e => { setDate(e.target.value); setDraft(''); setError('') }} />
-        <Field label="Start time (Eastern)" type="time" required value={time} onChange={e => { setTime(e.target.value); setDraft(''); setError('') }} />
+        <Field label="Preferred date" type="date" min={easternDay()} required value={date} onChange={e => setDate(e.target.value)} />
+        <Field label="Start time (Eastern)" type="time" required value={time} onChange={e => setTime(e.target.value)} />
       </div>
       <Alert message={error} />
-      {draft ? <div className="rounded-lg bg-paper p-4 space-y-3">
-        <p>In Google Calendar, save the event and send the invitation to {VISIT_EMAIL}. Your project details will appear in the invitation.</p>
-        <a className="btn-primary" href={draft} target="_blank" rel="noreferrer">Open Google Calendar draft</a>
-      </div> : <button className="btn-primary">Prepare calendar invitation</button>}
+      <button disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Request this time'}</button>
     </form>
-    <div className="border-t border-line pt-4">
-      <p className="text-sm text-steel">Prefer email? Send your project details to Anthony and he’ll arrange a time.</p>
-      <a className="btn-ghost mt-2" href={email}>Open email draft</a>
-    </div>
-    {onBack && <button type="button" className="text-sm text-maroon underline" onClick={onBack}>Edit project details</button>}
+    <button type="button" disabled={busy} className="text-sm text-maroon underline" onClick={onBack}>Edit project details</button>
   </section>
 }
