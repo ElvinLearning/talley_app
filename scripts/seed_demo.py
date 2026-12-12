@@ -22,7 +22,7 @@ def call(path, data=None, method=None):
     with client.open(request) as response:
         return json.load(response)
 
-RULES = {"markup_percent":"20","tax_percent":"6","tax_basis":"materials"}
+RULES = {"markup_percent":"22.5","tax_percent":"6","tax_basis":"materials"}
 NOTES = "Synthetic prices for workflow demonstration only. Tax and markup are provisional, not approved business rules."
 APPROVAL = "Synthetic approval for the demo; no customer communication."
 ADMIN, WORKER = "Demo administrator", "Demo field worker"

@@ -379,6 +379,10 @@ def test_walkthrough_intake_booking_and_retries(client, monkeypatch):
     job = client.get("/api/jobs/" + str(rows[0]["id"])).json()
     assert job["status"] == "lead" and "Within 3 months" in job["scope"] and "Still deciding" in job["scope"]
     assert job["customer"]["email"] == body["email"]
+    monkeypatch.setenv("TALLEY_GOOGLE_AVAILABILITY_REQUIRED", "1")
+    body["request_key"] = str(uuid4())
+    assert client.post("/api/public/walkthrough", json=body).json()["booking_url"] == ""
+    monkeypatch.delenv("TALLEY_GOOGLE_AVAILABILITY_REQUIRED")
     client.put("/api/walkthroughs/settings", json={"booking_url": ""})
     body["request_key"] = str(uuid4())
     assert client.post("/api/public/walkthrough", json=body).json()["booking_url"] == ""
@@ -457,3 +461,106 @@ def test_shared_calendar_office_and_website(client):
     login(client, "worker.demo")
     assert client.get("/api/calendar/upcoming").status_code == 403
     assert client.post("/api/calendar", json=slot).status_code == 403
+
+
+def test_talley_new_estimate_uses_approved_markup_without_tax_changes(client):
+    job = fixture_job(client)
+    draft = client.post(f"/api/jobs/{job['id']}/estimates").json()
+    assert draft["document"]["markup_percent"] == "22.5"
+    assert draft["document"]["tax_basis"] == "none"
+    p = pricing()
+    p.update(markup_percent=draft["document"]["markup_percent"], tax_basis="none")
+    p["sections"][0]["lines"] = [dict(description="Direct cost", kind="labor", quantity="1",
+                                        unit="job", unit_cost="1000")]
+    saved = client.put(f"/api/estimates/{draft['id']}", json=p)
+    assert saved.status_code == 200, saved.text
+    totals = saved.json()["document"]["totals"]
+    assert (totals["cost_cents"], totals["markup_cents"], totals["total_cents"]) == (100000, 22500, 122500)
+
+
+def test_receipt_adjustment_keeps_source_and_audits_retry(client, monkeypatch):
+    from io import BytesIO
+    from uuid import uuid4
+    from PIL import Image
+    image = BytesIO()
+    Image.new("RGB", (32, 32), "white").save(image, "PNG")
+    board = client.post("/api/boards", json={"name": "Clean synthetic job"}).json()["id"]
+    worker = next(w for w in client.get("/api/workers").json() if w["name"] == "Demo field worker")
+    client.put(f"/api/boards/{board}/assignments", json={"user_ids": [worker["id"]]})
+    path = f"/api/work/{board}/receipts"
+    login(client, "worker.demo")
+    source = client.post(path, data=dict(request_key=str(uuid4()), vendor="Synthetic Supplier",
+        purchased_on="2026-11-26", amount_cents="10000"), files={"photo": ("sample.png", image.getvalue(), "image/png")})
+    assert source.status_code == 201, source.text
+    href = f"{path}/{source.json()['id']}"
+    adjustment = dict(request_key=str(uuid4()), expected_cents=10000, amount_cents=7500, reason="Partial return")
+    assert client.post(href + "/adjustments", json=adjustment).status_code == 403
+    login(client)
+    before = client.get(href + "/photo").content
+    first = client.post(href + "/adjustments", json=adjustment)
+    assert first.status_code == 200, first.text
+    assert client.post(href + "/adjustments", json=adjustment).json() == first.json()
+    assert client.post(href + "/adjustments", json={**adjustment, "request_key":str(uuid4())}).status_code == 409
+    result = client.get(path).json()
+    assert result["count"] == 1 and result["total_cents"] == 7500
+    assert result["items"][0]["original_cents"] == 10000
+    assert client.get(href + "/photo").content == before
+    assert client.get(href + "/adjustments").json()[0]["reason"] == "Partial return"
+    assert client.post(href + "/adjustments", json={**adjustment, "request_key":str(uuid4()),
+        "expected_cents":7500, "amount_cents":0, "reason":"Full return"}).status_code == 200
+    assert client.get(path).json()["total_cents"] == 0
+    client.cookies.clear()
+    monkeypatch.setenv("DEMO_SKIP_LOGIN", "1")
+    assert client.post(href + "/adjustments", json=adjustment).status_code == 403
+    assert client.post(path + "/sample", json={"request_key":str(uuid4())}).status_code == 201
+    assert client.get(path).json()["total_cents"] == 4872
+    login(client)
+    assert client.get(path).json()["total_cents"] == 0
+
+
+def test_google_check_requires_office_and_rechecks_before_approval(client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from app import calendar
+    start = datetime.now(timezone.utc) + timedelta(days=2)
+    response = client.post("/api/public/walkthrough", json=dict(request_key=str(uuid4()),
+        name="Sample", email="sample@example.test", address="10 Example St", scope="Walk the yard.",
+        project_type="Other", timeline="Planning ahead", budget="Still deciding", visit_start=start.isoformat()))
+    assert response.status_code == 201, response.text
+    row = client.get("/api/calendar/upcoming").json()[0]
+    url = f"/api/calendar/{row['id']}"
+    assert client.get(url + "/availability").json() == {"status": "not_connected"}
+    monkeypatch.setattr(calendar, "google_availability", lambda start, duration, demo: "busy")
+    assert client.get(url + "/availability").json() == {"status": "busy"}
+    assert client.patch(url, json={"status":"scheduled"}).status_code == 409
+    monkeypatch.setattr(calendar, "google_availability", lambda start, duration, demo: "unavailable")
+    assert client.patch(url, json={"status":"scheduled"}).status_code == 503
+    assert client.get("/api/calendar/upcoming").json()[0]["status"] == "requested"
+    monkeypatch.setattr(calendar, "google_availability", lambda start, duration, demo: "open")
+    assert client.patch(url, json={"status":"scheduled"}).json()["status"] == "scheduled"
+    login(client, "worker.demo")
+    assert client.get(url + "/availability").status_code == 403
+
+
+def test_google_adapter_from_mock_provider_only_returns_busy_status(monkeypatch):
+    from app import google_availability as module
+    import httpx
+    raw_client = httpx.Client
+    for suffix, val in {"AVAILABILITY_REQUIRED":"1", "CALENDAR_ID":"test@example.test",
+                        "CLIENT_ID":"mock", "CLIENT_SECRET":"mock", "REFRESH_TOKEN":"mock"}.items():
+        monkeypatch.setenv("TALLEY_GOOGLE_" + suffix, val)
+
+    def mock(req):
+        if str(req.url) == module.TOKEN_URL:
+            return httpx.Response(200, json={"access_token":"mock-access"})
+        assert str(req.url) == module.FREEBUSY_URL and req.headers["Authorization"] == "Bearer mock-access"
+        body = json.loads(req.content)
+        assert body["items"] == [{"id":"test@example.test"}]
+        return httpx.Response(200, json={"calendars":{"test@example.test":{"busy":[{"start":body["timeMin"],
+                                                                           "end":body["timeMax"]}]}}})
+
+    monkeypatch.setattr(module.httpx, "Client", lambda **kw: raw_client(transport=httpx.MockTransport(mock), **kw))
+    assert module.google_availability(1800000000, 30) == "busy"
+    assert module.google_availability(1800000000, 30, demo=True) == "not_connected"
+    monkeypatch.delenv("TALLEY_GOOGLE_REFRESH_TOKEN")
+    assert module.google_availability(1800000000, 30) == "unavailable"

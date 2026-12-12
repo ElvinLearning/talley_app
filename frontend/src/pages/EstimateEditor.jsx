@@ -56,6 +56,8 @@ function Summary({ form, sum, errors, change, touch, disabled }) {
           <Field label="Markup on cost (%)" inputMode="decimal" autoComplete="off" value={form.markup_percent} error={errors.markup_percent} onBlur={() => touch('markup_percent')} onChange={(event) => change({ ...form, markup_percent: event.target.value })} />
           <Field label="Tax rate (%)" inputMode="decimal" autoComplete="off" value={form.tax_percent} error={errors.tax_percent} onBlur={() => touch('tax_percent')} onChange={(event) => change({ ...form, tax_percent: event.target.value })} />
         </div>
+        {form.markup_percent !== '22.5' && <button type="button" className="btn-ghost"
+          onClick={() => change({ ...form, markup_percent: '22.5' })}>Use Talley’s 22.5% rate</button>}
         <Field label="Tax applies to">
           <select className="field" value={form.tax_basis} onChange={(event) => change({ ...form, tax_basis: event.target.value })}>
             {TAX_BASES.map((entry) => (
@@ -65,7 +67,7 @@ function Summary({ form, sum, errors, change, touch, disabled }) {
             ))}
           </select>
         </Field>
-        <p className="text-xs text-steel">Provisional until Anthony confirms rates and what is taxable. Each line and the tax are rounded half up to the cent.</p>
+        <p className="text-xs text-steel">Talley’s combined overhead and profit rate is 22.5% on direct costs. Confirm tax treatment and rounding before sending a quote. The app currently rounds each line and the tax half up to the cent.</p>
       </fieldset>
 
       <dl className="space-y-2 p-4">

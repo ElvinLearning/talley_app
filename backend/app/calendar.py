@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, Field
 from .auth import admin
 from .db import connect
 from .estimating import StrictModel
+from .google_availability import google_availability
 
 router = APIRouter(prefix="/api/calendar", dependencies=[Depends(admin)])
 EASTERN = ZoneInfo("America/New_York")
@@ -77,8 +78,32 @@ def create(meeting: Meeting):
                            meeting.duration_minutes, meeting.location, meeting.notes, "scheduled")
 
 
+def meeting_for_google(meeting_id):
+    with closing(connect()) as conn:
+        row = conn.execute(f"SELECT {COLUMNS} FROM calendar_meetings WHERE id=?", (meeting_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Meeting not found.")
+        return dict(row)
+
+
+@router.get("/{meeting_id}/availability")
+def check_google(meeting_id: int, user=Depends(admin)):
+    row = meeting_for_google(meeting_id)
+    if row["status"] != "requested" or row["starts_at"] <= datetime.now(timezone.utc).timestamp():
+        raise HTTPException(409, "Only future, pending requests can be checked.")
+    return {"status": google_availability(row["starts_at"], row["duration_minutes"], user.get("demo_access"))}
+
+
 @router.patch("/{meeting_id}")
-def change_status(meeting_id: int, action: MeetingAction):
+def change_status(meeting_id: int, action: MeetingAction, user=Depends(admin)):
+    if action.status == "scheduled":
+        before = meeting_for_google(meeting_id)
+        if before["status"] == "requested" and before["starts_at"] > datetime.now(timezone.utc).timestamp():
+            state = google_availability(before["starts_at"], before["duration_minutes"], user.get("demo_access"))
+            if state == "busy":
+                raise HTTPException(409, "Google Calendar shows this time as busy. Request a different time.")
+            if state == "unavailable":
+                raise HTTPException(503, "Google Calendar could not be checked. The request remains pending.")
     with closing(connect()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(f"SELECT {COLUMNS} FROM calendar_meetings WHERE id=?", (meeting_id,)).fetchone()

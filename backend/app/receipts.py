@@ -8,13 +8,22 @@ from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
 from pydantic import Field, ValidationError
 from starlette.datastructures import UploadFile
 
-from .auth import current_user
+from .auth import admin, current_user
 from .db import connect
 from .estimating import StrictModel
 from .workflow import now, worker_board
 
 router = APIRouter(prefix="/api/work/{board_id}/receipts")
 MAX_UPLOAD = 6 * 1024 * 1024
+EFFECTIVE = """COALESCE((SELECT adjusted_cents FROM receipt_adjustments a
+                          WHERE a.receipt_id=r.id ORDER BY a.id DESC LIMIT 1), r.amount_cents)"""
+
+
+class Adjustment(StrictModel):
+    request_key: UUID
+    expected_cents: int = Field(ge=0, le=100000000)
+    amount_cents: int = Field(ge=0, le=100000000)
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class ReceiptFields(StrictModel):
@@ -116,12 +125,65 @@ def ledger(board_id: int, user=Depends(current_user)):
     with closing(connect()) as conn:
         worker_board(conn, board_id, user)
         conn.execute("BEGIN")
-        totals = conn.execute("SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents),0) AS total_cents "
-                              "FROM job_receipts r WHERE board_id=?" + extra, (board_id, *args)).fetchone()
-        rows = conn.execute("""SELECT r.id, r.vendor, r.amount_cents, r.purchased_on, r.created_at, r.sample,
+        totals = conn.execute(f"""SELECT COUNT(*) AS count,
+                        COALESCE(SUM(CASE WHEN r.sample=0 OR ? THEN {EFFECTIVE} ELSE 0 END),0) AS total_cents
+                        FROM job_receipts r WHERE board_id=?""" + extra,
+                        (int(bool(user.get("demo_access"))), board_id, *args)).fetchone()
+        rows = conn.execute(f"""SELECT r.id, r.vendor, {EFFECTIVE} AS amount_cents,
+                               r.amount_cents AS original_cents, r.purchased_on, r.created_at, r.sample,
                                u.name AS submitted_by FROM job_receipts r JOIN users u ON u.id=r.submitted_by
                                WHERE r.board_id=?""" + extra + " ORDER BY r.id DESC LIMIT 100", (board_id, *args))
-        return {**dict(totals), "items": [dict(r) for r in rows], "sample_only": bool(user.get("demo_access"))}
+        return {**dict(totals), "items": [dict(r) for r in rows], "sample_only": bool(user.get("demo_access")),
+                "can_adjust": user["role"] == "admin" and not user.get("demo_access")}
+
+
+def adjustment_target(conn, board_id, receipt_id, user):
+    if user.get("demo_access"):
+        raise HTTPException(403, "Sign in as an office administrator to adjust receipts.")
+    worker_board(conn, board_id, user)
+    row = conn.execute(f"""SELECT {EFFECTIVE} AS amount_cents FROM job_receipts r
+                           WHERE r.board_id=? AND r.id=? AND r.sample=0""",
+                       (board_id, receipt_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "Receipt not found.")
+    return row
+
+
+@router.get("/{receipt_id}/adjustments")
+def history(board_id: int, receipt_id: int, user=Depends(admin)):
+    with closing(connect()) as conn:
+        adjustment_target(conn, board_id, receipt_id, user)
+        return [dict(row) for row in conn.execute("""SELECT a.previous_cents, a.adjusted_cents,
+                a.reason, a.created_at, u.name AS changed_by FROM receipt_adjustments a
+                JOIN users u ON u.id=a.actor_id WHERE a.receipt_id=? ORDER BY a.id DESC""", (receipt_id,))]
+
+
+@router.post("/{receipt_id}/adjustments")
+def adjust(board_id: int, receipt_id: int, payload: Adjustment, user=Depends(admin)):
+    reason = payload.reason.strip()
+    if not reason:
+        raise HTTPException(422, "Enter the reason for the change.")
+    with closing(connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = adjustment_target(conn, board_id, receipt_id, user)
+        key = str(payload.request_key)
+        existing = conn.execute("""SELECT id, actor_id, previous_cents, adjusted_cents, reason
+                                  FROM receipt_adjustments WHERE receipt_id=? AND request_key=?""",
+                                (receipt_id, key)).fetchone()
+        if existing:
+            if (existing["actor_id"], existing["previous_cents"], existing["adjusted_cents"], existing["reason"]) != (
+                    user["id"], payload.expected_cents, payload.amount_cents, reason):
+                raise HTTPException(409, "This retry does not match the saved adjustment.")
+            return {"id": existing["id"]}
+        if row["amount_cents"] != payload.expected_cents:
+            raise HTTPException(409, "Receipt changed. Refresh its amount before trying again.")
+        if row["amount_cents"] == payload.amount_cents:
+            raise HTTPException(422, "Enter a different amount.")
+        event = conn.execute("""INSERT INTO receipt_adjustments
+                              (receipt_id, actor_id, request_key, previous_cents, adjusted_cents, reason, created_at)
+                              VALUES(?,?,?,?,?,?,?)""",
+                             (receipt_id, user["id"], key, payload.expected_cents, payload.amount_cents, reason, now()))
+        return {"id": event.lastrowid}
 
 
 @router.get("/{receipt_id}/photo")

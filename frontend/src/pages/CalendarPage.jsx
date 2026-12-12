@@ -98,6 +98,18 @@ function MeetingEntry({ meeting, onChanged }) {
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [availability, setAvailability] = useState('')
+  const [checking, setChecking] = useState(false)
+  async function checkAvailability() {
+    setChecking(true); setError(''); setAvailability('')
+    try {
+      const result = await request('/calendar/' + meeting.id + '/availability')
+      setAvailability({open: 'Google Calendar: open as of this check.', busy: 'Google Calendar: busy.',
+        not_connected: 'Google Calendar isn’t connected here. Check it manually before approving.',
+        unavailable: 'Google Calendar could not be checked. The request stays pending.'}[result.status] || 'Availability could not be checked.')
+    } catch (err) { setError(err.message) }
+    finally { setChecking(false) }
+  }
   async function change(status) {
     setBusy(true); setError('')
     try { await send('/calendar/' + meeting.id, 'PATCH', { status }); setConfirmCancel(false); onChanged() }
@@ -111,10 +123,15 @@ function MeetingEntry({ meeting, onChanged }) {
     {meeting.notes && <p className="mt-2 whitespace-pre-line break-words text-sm text-steel">{meeting.notes}</p>}
     {meeting.job_id && <a className="mt-2 inline-block text-sm font-semibold text-maroon underline" href={href('/jobs/' + meeting.job_id)}>View walkthrough details</a>}
     {meeting.status !== 'cancelled' && <div className="mt-2 flex flex-wrap items-center gap-2">
-      {meeting.status === 'requested' && meeting.starts_at * 1000 > Date.now() && <button className="btn-ghost" disabled={busy} onClick={() => change('scheduled')}>Confirm time</button>}
+      {meeting.status === 'requested' && meeting.starts_at * 1000 > Date.now() && <>
+        <button className="btn-ghost" disabled={busy || checking} onClick={checkAvailability}>{checking ? 'Checking…' : 'Check Google availability'}</button>
+        <button className="btn-ghost" disabled={busy || checking} onClick={() => change('scheduled')}>Approve in Talley</button>
+      </>}
       <button type="button" className="btn-quiet" disabled={busy} onClick={() => confirmCancel ? change('cancelled') : setConfirmCancel(true)}>{confirmCancel ? 'Yes, cancel meeting' : 'Cancel meeting'}</button>
       {confirmCancel && <button className="btn-quiet" onClick={() => setConfirmCancel(false)}>Keep meeting</button>}
     </div>}
+    {availability && meeting.status === 'requested' && <p role="status" className="mt-2 text-sm text-steel">{availability}</p>}
+    {meeting.job_id && meeting.status === 'scheduled' && <p className="mt-2 text-sm text-steel">Scheduled in Talley. Contact the customer to confirm; no message was sent.</p>}
     <Alert message={error} />
   </li>
 }
