@@ -97,3 +97,18 @@ def test_forecast_uses_backtested_trend_only_with_supported_horizon():
     assert forecast(rows,today,60)["model"]=="last_quote"
     assert forecast(rows,today+timedelta(days=46),14)["status"]=="stale"
     assert forecast(rows[:5],today,14)["status"]=="insufficient"
+
+
+def test_supplier_pack_prices_are_normalized(client):
+    from app.inventory import ZONE
+    item = material(client)
+    root = f"{ROOT}/items/{item}"
+    day = datetime.now(ZONE).date()
+    q = {"supplier":"Sample Supply", "reference":"Pack quote", "observed_on":day.isoformat(),
+         "quote_total":"48.00", "quote_quantity":"4"}
+    assert client.post(root+"/quotes",json=q).status_code == 201
+    assert client.post(root+"/quotes",json=q).status_code == 201
+    assert client.post(root+"/quotes",json={**q,"quote_quantity":"0"}).status_code == 422
+    rows = client.get(root+"/forecast").json()["series"]
+    assert rows == [{"observed_on":day.isoformat(),"unit_cents":1200,
+                     "reference":"Pack quote · USD 48.00 for 4 × sheet"}]
