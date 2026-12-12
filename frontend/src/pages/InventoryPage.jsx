@@ -72,9 +72,11 @@ function InventoryForm({ type, item, jobs, onClose, onSaved }) {
         <Field label="Supplier or location" name="supplier" maxLength={120} required hint="Use the same name for later quotes on this product." />
         <div className="grid grid-cols-2 gap-3">
           <Field label="Quote date (Eastern)" name="observed_on" type="date" max={officeDate()} defaultValue={officeDate()} required />
-          <Field label={'USD per ' + item.unit} name="unit_cost" type="number" min=".01" max="1000000" step=".01" required inputMode="decimal" />
+          <Field label="Quoted total (USD)" name="quote_total" type="number" min=".01" max="1000000" step=".01" required inputMode="decimal" />
         </div>
-        <Field label="Quote reference" name="reference" placeholder="e.g. Vendor quote number" maxLength={300} required hint="Use the same grade, pack size and price basis. Exclude tax and freight." />
+        <Field label={'Quantity quoted (stock unit: ' + item.unit + ')'} name="quote_quantity" type="number" min=".001" max="1000000" step=".001" required inputMode="decimal"
+          hint={'Enter 1 for a per-unit quote, or the number of stock units included. A $48 pack with 4 units is recorded as $12 per unit.'} />
+        <Field label="Quote reference" name="reference" placeholder="e.g. Vendor quote number" maxLength={300} required hint="Use the same product grade, supplier location, and pricing tier. Exclude tax and freight." />
       </>}
       <Alert message={error} />
       <button className="btn-primary w-full" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
@@ -146,7 +148,7 @@ function Forecast({ itemId, revision }) {
         <p className="eyebrow text-maroon">Estimate on {p.forecast_date}</p>
         <p className="py-1 font-serif text-3xl text-maroon">{dollars(p.estimate_cents)}</p>
         <p className="text-sm text-steel">{p.model === 'trend' ? 'Trend used' : 'Last quote carried forward'} · compared against {p.holdouts} later quotes</p>
-        <p className="mt-1 text-sm text-steel">Typical past error (mean absolute): {dollars(p.mae_cents)}. Recent quote range: {dollars(p.recent_low_cents)}–{dollars(p.recent_high_cents)}. Neither is a guarantee.</p>
+        <p className="mt-1 text-sm text-steel">Historical error averaged {dollars(p.mae_cents)} per unit across quote gaps with a median of {p.median_test_gap_days} days. That is not a validated {p.horizon_days}-day error. Recent quote range: {dollars(p.recent_low_cents)}–{dollars(p.recent_high_cents)}.</p>
       </div> : <p className="rounded-lg bg-sand p-3 text-sm">{p.status === 'stale' ? 'No forecast: the latest quote is more than 45 days old.' : 'No forecast yet. Add at least six dated quotes for this supplier spanning four weeks.'}</p>}
       {data.series.length > 0 && <figure className="space-y-1">
         <PriceChart series={data.series} projection={p} />
