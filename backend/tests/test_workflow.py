@@ -379,6 +379,10 @@ def test_walkthrough_intake_booking_and_retries(client, monkeypatch):
     job = client.get("/api/jobs/" + str(rows[0]["id"])).json()
     assert job["status"] == "lead" and "Within 3 months" in job["scope"] and "Still deciding" in job["scope"]
     assert job["customer"]["email"] == body["email"]
+    monkeypatch.setenv("TALLEY_GOOGLE_AVAILABILITY_REQUIRED", "1")
+    body["request_key"] = str(uuid4())
+    assert client.post("/api/public/walkthrough", json=body).json()["booking_url"] == ""
+    monkeypatch.delenv("TALLEY_GOOGLE_AVAILABILITY_REQUIRED")
     client.put("/api/walkthroughs/settings", json={"booking_url": ""})
     body["request_key"] = str(uuid4())
     assert client.post("/api/public/walkthrough", json=body).json()["booking_url"] == ""
