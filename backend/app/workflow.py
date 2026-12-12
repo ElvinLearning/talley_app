@@ -178,7 +178,7 @@ def estimate_create(job_id: int):
             return estimate_detail(conn, draft["id"])
         latest = conn.execute("SELECT * FROM estimates WHERE job_id=? ORDER BY revision DESC LIMIT 1", (job_id,)).fetchone()
         document = json.loads(latest["document"]) if latest else {
-            "markup_percent": "0", "tax_percent": "0", "tax_basis": "none", "notes": "",
+            "markup_percent": "22.5", "tax_percent": "0", "tax_basis": "none", "notes": "",
             "sections": [{"name": "Scope of work", "lines": [
                 {"description": "", "kind": "labor", "quantity": "1", "unit": "hour", "unit_cost": "0",
                  "cost_cents": 0, "markup_cents": 0, "price_cents": 0}], "price_cents": 0}],

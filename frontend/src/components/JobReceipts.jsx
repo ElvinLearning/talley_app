@@ -32,6 +32,61 @@ async function preparePhoto(file) {
   finally { URL.revokeObjectURL(url) }
 }
 
+function ReceiptAdjustment({ item, path, onSaved }) {
+  const [open, setOpen] = useState(false)
+  const [history, setHistory] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const requestState = useRef(null)
+  const url = path + '/' + item.id + '/adjustments'
+
+  async function toggle() {
+    setError('')
+    setOpen(!open)
+    if (!open) {
+      setHistory([])
+      try { setHistory(await request(url)) }
+      catch (err) { setError(err.message) }
+    }
+  }
+
+  async function save(event) {
+    event.preventDefault()
+    if (busy) return
+    const form = new FormData(event.currentTarget)
+    const amount_cents = Math.round(Number(form.get('amount')) * 100)
+    const reason = String(form.get('reason')).trim()
+    if (!reason) { setError('Enter a reason for the change.'); return }
+    const input = { expected_cents: item.amount_cents, amount_cents, reason }
+    const signature = JSON.stringify(input)
+    if (requestState.current?.signature !== signature) requestState.current = { signature, key: crypto.randomUUID() }
+    setBusy(true)
+    setError('')
+    try {
+      await send(url, 'POST', { ...input, request_key: requestState.current.key })
+      setOpen(false)
+      requestState.current = null
+      onSaved()
+    } catch (err) { setError(err.message) }
+    finally { setBusy(false) }
+  }
+
+  return <div className="mt-2">
+    <button className="btn-ghost" type="button" aria-expanded={open} onClick={toggle} disabled={busy}>Adjust receipt</button>
+    {open && <form className="space-y-2" onSubmit={save}>
+      <Field key={item.amount_cents} label="Corrected amount after any returns ($)" name="amount" type="number"
+        inputMode="decimal" min="0" max="1000000" step="0.01" defaultValue={(item.amount_cents / 100).toFixed(2)} required disabled={busy} />
+      <p className="text-xs text-steel">Enter 0 for a full return or void. The original photo and total stay on file.</p>
+      <Field label="Reason for adjustment" name="reason" maxLength={500} required disabled={busy} />
+      <Alert message={error} />
+      <button className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save adjustment'}</button>
+      {history.length > 0 && <ul aria-label="Adjustment history" className="text-sm text-steel">
+        {history.map((row, i) => <li key={i}>{dollars(row.previous_cents)} → {dollars(row.adjusted_cents)} · {row.changed_by} · {shortDate(row.created_at)} · {row.reason}</li>)}
+      </ul>}
+    </form>}
+  </div>
+}
+
 export default function JobReceipts({ boardId, budgetCents, worker = false, preview = false }) {
   const [ledger, setLedger] = useState(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -122,7 +177,14 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
         {ledger.count === 0 ? <p className="text-sm text-steel">No receipts submitted yet.</p> :
           <><p className="text-sm text-steel">{ledger.count > ledger.items.length ? 'Showing the latest ' + ledger.items.length + ' of ' : ''}{ledger.count} receipt{ledger.count === 1 ? '' : 's'}</p>
           <ul className="divide-y divide-line">{ledger.items.map(item => <li key={item.id} className="flex justify-between gap-3 py-2">
-            <div className="min-w-0"><a className="break-words font-semibold text-maroon underline" href={API_BASE + path + '/' + item.id + '/photo'} target="_blank" rel="noreferrer">{item.vendor}</a><p className="text-sm text-steel">{shortDate(item.purchased_on)} · {item.submitted_by}</p></div>
+            <div className="min-w-0"><a className="break-words font-semibold text-maroon underline" href={API_BASE + path + '/' + item.id + '/photo'} target="_blank" rel="noreferrer">{item.vendor}</a><p className="text-sm text-steel">{shortDate(item.purchased_on)} · {item.submitted_by}</p>
+              {item.sample ? <p className="text-xs text-steel">{ledger.sample_only ? 'Demo sample' : 'Demo sample · excluded from spend'}</p> :
+                item.original_cents !== item.amount_cents && <p className="text-xs text-steel">Original: {dollars(item.original_cents)}</p>}
+              {ledger.can_adjust && !worker && !item.sample && <ReceiptAdjustment item={item} path={path} onSaved={() => {
+                setNotice('Receipt adjustment saved.')
+                setGeneration(v => v + 1)
+              }} />}
+            </div>
             <span className="tabular font-semibold">{dollars(item.amount_cents)}</span></li>)}</ul></>}
       </>}
     </>}
