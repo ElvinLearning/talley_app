@@ -14,6 +14,7 @@ from .auth import admin
 from .calendar import add_meeting
 from .db import connect
 from .estimating import StrictModel
+from .google_availability import required as google_approval_mode
 from .workflow import now
 
 router = APIRouter(prefix="/api")
@@ -76,7 +77,7 @@ def submit(inquiry: Inquiry, request: Request):
     contact = SAMPLE if demo else inquiry.model_dump()
     with closing(connect()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        result = {"booking_url": "" if demo else booking_url(conn), "demo": demo}
+        result = {"booking_url": "" if demo or google_approval_mode() else booking_url(conn), "demo": demo}
         if conn.execute("SELECT 1 FROM walkthrough_requests WHERE request_key=?", (key,)).fetchone():
             return result
         client_hash = hashlib.sha256((request.client.host if request.client else "local").encode()).hexdigest()
