@@ -2,13 +2,13 @@
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .auth import admin
 from .db import connect
@@ -52,8 +52,18 @@ class Movement(StrictModel):
 class Quote(StrictModel):
     supplier: str = Field(min_length=1, max_length=120)
     observed_on: date
-    unit_cost: Decimal = Field(gt=0, le=1000000, decimal_places=2)
+    unit_cost: Decimal | None = Field(default=None, gt=0, le=1000000, decimal_places=2)
+    quote_total: Decimal | None = Field(default=None, gt=0, le=1000000, decimal_places=2)
+    quote_quantity: Decimal | None = Field(default=None, gt=0, le=1000000, decimal_places=3)
     reference: str = Field(min_length=1, max_length=300)
+
+    @model_validator(mode="after")
+    def exactly_one_basis(self):
+        if self.unit_cost is None and self.quote_total is not None and self.quote_quantity is not None:
+            return self
+        if self.unit_cost is not None and self.quote_total is None and self.quote_quantity is None:
+            return self
+        raise ValueError("Enter a per-unit price, or a quote total and the quantity it covers.")
 
 
 def milli(value):
@@ -177,17 +187,24 @@ def record_quote(item_id: int, p: Quote, user=Depends(inventory_office)):
     supplier_key = " ".join(p.supplier.lower().split())
     with closing(connect()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        if fetch_item(conn,item_id)["archived"]:
+        item = fetch_item(conn,item_id)
+        if item["archived"]:
             raise HTTPException(409,"Restore the material before adding a quote.")
+        unit_price = p.unit_cost if p.unit_cost is not None else p.quote_total / p.quote_quantity
+        cents = int((unit_price * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        if not 0 < cents <= 100000000:
+            raise HTTPException(422, "The per-unit price must be between $0.01 and $1,000,000.")
+        reference = p.reference
+        if p.quote_total is not None and p.quote_quantity != 1:
+            reference += f" · USD {p.quote_total:.2f} for {p.quote_quantity.normalize():f} × {item['unit']}"
         existing = conn.execute("""SELECT id,unit_cents,reference FROM inventory_quotes
             WHERE item_id=? AND supplier_key=? AND observed_on=?""",(item_id,supplier_key,p.observed_on.isoformat())).fetchone()
-        cents = int(p.unit_cost * 100)
         if existing:
-            if existing["unit_cents"] == cents and existing["reference"] == p.reference:
+            if existing["unit_cents"] == cents and existing["reference"] == reference:
                 return {"id":existing["id"]}
             raise HTTPException(409,"A different quote is already recorded for this supplier and day.")
         row = conn.execute("""INSERT INTO inventory_quotes(item_id,actor_id,supplier,supplier_key,observed_on,unit_cents,reference)
-            VALUES(?,?,?,?,?,?,?)""",(item_id,user["id"],p.supplier,supplier_key,p.observed_on.isoformat(),cents,p.reference))
+            VALUES(?,?,?,?,?,?,?)""",(item_id,user["id"],p.supplier,supplier_key,p.observed_on.isoformat(),cents,reference))
         return {"id":row.lastrowid}
 
 
