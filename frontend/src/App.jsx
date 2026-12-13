@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { BookOpen, CalendarDays, ClipboardList, LogOut, Sparkles, Sunrise, TrendingUp, Users } from 'lucide-react'
+import { BookOpen, Boxes, CalendarDays, ClipboardList, LogOut, Sparkles, Sunrise, TrendingUp, Users } from 'lucide-react'
 import { WalkthroughIntake, WalkthroughOffice } from './pages/WalkthroughIntake'
 import CalendarPage from './pages/CalendarPage'
+import InventoryPage from './pages/InventoryPage'
 import TodayPage from './pages/TodayPage'
 import AssistantPage from './pages/AssistantPage'
 import AiTestPage from './pages/AiTestPage'
@@ -77,6 +78,7 @@ const NAV = [
   { key: 'today', path: '/today', label: 'Today', Icon: Sunrise },
   { key: 'calendar', path: '/calendar', label: 'Calendar', Icon: CalendarDays },
   { key: 'jobs', path: '/jobs', label: 'Jobs', Icon: ClipboardList },
+  { key: 'inventory', path: '/inventory', label: 'Stock', Icon: Boxes },
   { key: 'crew', path: '/crew', label: 'Crew', Icon: Users },
   { key: 'overview', path: '/overview', label: 'Overview', Icon: TrendingUp },
   { key: 'assistant', path: '/assistant', label: 'Library', Icon: BookOpen },
@@ -126,6 +128,7 @@ function adminRoute(parts) {
   if (section === 'boards' && numeric(id) && !sub) return { key: 'overview', title: 'Project board', view: <BoardPage key={id} boardId={Number(id)} /> }
   if (parts.length > 1) return null
   if (section === 'projects') return { key: 'overview', title: 'Project boards', view: <ProjectsPage /> }
+  if (section === 'inventory') return { key: 'inventory', title: 'Materials & stock', view: <InventoryPage /> }
   if (section === 'crew') return { key: 'crew', title: 'Crew', view: <CrewPage /> }
   if (section === 'overview') return { key: 'overview', title: 'Overview', view: <OverviewPage /> }
   return null
@@ -244,7 +247,7 @@ export default function App() {
             </a>
             <p className="eyebrow text-steel px-6 pb-3">Workspace</p>
             <nav aria-label="Main" className="flex-1 space-y-1.5 px-3">
-              {NAV.map(({ key, path: to, label, Icon }) => {
+              {NAV.filter(item => item.key !== 'inventory' || !user.demo_access).map(({ key, path: to, label, Icon }) => {
                 const active = route?.key === key
                 return (
                   <a
@@ -299,15 +302,15 @@ export default function App() {
           </main>
 
           {isAdmin && !route?.focus ? (
-            <nav aria-label="Main" className="no-print flex shrink-0 justify-around border-t border-line bg-white px-2 pb-safe lg:hidden">
-              {NAV.map(({ key, path: to, label, Icon }) => {
+            <nav aria-label="Main" className="no-print flex shrink-0 justify-around overflow-x-auto border-t border-line bg-white px-2 pb-safe lg:hidden">
+              {NAV.filter(item => item.key !== 'inventory' || !user.demo_access).map(({ key, path: to, label, Icon }) => {
                 const active = route?.key === key
                 return (
                   <a
                     key={key}
                     href={href(to)}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 pt-1.5 text-xs font-semibold ${
+                    className={`flex min-h-[52px] min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 pt-1.5 text-xs font-semibold ${
                       active ? 'text-maroon' : 'text-steel'
                     }`}
                   >
