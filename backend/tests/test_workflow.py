@@ -424,10 +424,14 @@ def test_receipts_spend_photo_retry_and_assignment_boundaries(client, monkeypatc
     client.cookies.clear()
     monkeypatch.setenv("DEMO_SKIP_LOGIN", "1")
     assert client.get(path).json()["count"] == 0
-    assert client.get(image_url).status_code == 404 and upload(image.getvalue()).status_code == 403
+    assert client.get(image_url).status_code == 404
     for _ in range(2):
         assert client.post(path + "/sample", json={"request_key": str(uuid4())}).status_code == 201
     assert client.get(path).json()["total_cents"] == 4872
+    # Public demo visitors may now upload a real photo; it stays a demo row, out of signed-in spend.
+    fields["request_key"] = str(uuid4())
+    assert upload(image.getvalue()).status_code == 201
+    assert client.get(path).json()["total_cents"] == 4872 + 1099
 
 
 def test_shared_calendar_office_and_website(client):

@@ -4,10 +4,12 @@ from io import BytesIO
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
 from pydantic import Field, ValidationError
 from starlette.datastructures import UploadFile
 
+from . import receipt_ocr
 from .auth import admin, current_user
 from .db import connect
 from .estimating import StrictModel
@@ -15,6 +17,7 @@ from .workflow import now, worker_board
 
 router = APIRouter(prefix="/api/work/{board_id}/receipts")
 MAX_UPLOAD = 6 * 1024 * 1024
+DEMO_DAILY_LIMIT = 25
 EFFECTIVE = """COALESCE((SELECT adjusted_cents FROM receipt_adjustments a
                           WHERE a.receipt_id=r.id ORDER BY a.id DESC LIMIT 1), r.amount_cents)"""
 
@@ -41,7 +44,7 @@ def normalize_photo(data, label="receipt photo"):
     try:
         with Image.open(BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
             if image.width * image.height > 24_000_000:
-                raise HTTPException(422, f"Choose a smaller {label}.")
+                raise HTTPException(422, "That photo is too big. Try taking it again.")
             image.thumbnail((2000, 2600))
             clean = ImageOps.exif_transpose(image).convert("RGB")
             clean.info.clear()
@@ -49,10 +52,10 @@ def normalize_photo(data, label="receipt photo"):
             clean.save(output, "JPEG", quality=86)
             return output.getvalue()
     except (OSError, ValueError, Image.DecompressionBombError, UnidentifiedImageError):
-        raise HTTPException(422, f"Choose a readable JPEG, PNG or WebP {label}.")
+        raise HTTPException(422, "That photo didn't come through. Try taking it again.")
 
 
-def save_receipt(board_id, user, fields, photo, sample=False):
+def save_receipt(board_id, user, fields, photo, sample=False, reuse=False):
     with closing(connect()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         worker_board(conn, board_id, user)
@@ -60,7 +63,7 @@ def save_receipt(board_id, user, fields, photo, sample=False):
         existing = conn.execute("SELECT id FROM job_receipts WHERE board_id=? AND submitted_by=? AND request_key=?", key).fetchone()
         if existing:
             return {"id": existing["id"]}
-        if sample:
+        if reuse:
             # One reusable example per user/job keeps repeated public demos from inflating spend.
             existing = conn.execute("SELECT id FROM job_receipts WHERE board_id=? AND submitted_by=? AND sample=1",
                                     key[:2]).fetchone()
@@ -74,26 +77,61 @@ def save_receipt(board_id, user, fields, photo, sample=False):
 
 @router.post("", status_code=201)
 async def upload(board_id: int, request: Request, user=Depends(current_user)):
-    if user.get("demo_access"):
-        raise HTTPException(403, "Sign in to upload a receipt photo, or use the sample receipt.")
+    demo = bool(user.get("demo_access"))
     with closing(connect()) as conn:
         worker_board(conn, board_id, user)
+        if demo and conn.execute("""SELECT COUNT(*) AS c FROM job_receipts WHERE board_id=? AND sample=1
+                                    AND created_at >= ?""", (board_id, date.today().isoformat())).fetchone()["c"] >= DEMO_DAILY_LIMIT:
+            raise HTTPException(429, "This demo job has had a lot of photos today. Try again tomorrow.")
     # The app sends a multipart file with a known length. Bound the entire request before decoding.
     length = request.headers.get("content-length", "")
     if not length.isdigit() or int(length) > MAX_UPLOAD + 16384:
-        raise HTTPException(413, "Choose a photo under 6 MB.")
+        raise HTTPException(413, "That photo is too big. Try taking it again.")
     async with request.form(max_files=1, max_fields=4) as form:
         photo = form.get("photo")
         if not isinstance(photo, UploadFile):
-            raise HTTPException(422, "Attach a receipt photo.")
+            raise HTTPException(422, "Snap a photo of the receipt first.")
         try:
             fields = ReceiptFields.model_validate({k: v for k, v in form.items() if k != "photo"})
         except ValidationError:
-            raise HTTPException(422, "Enter a store, valid purchase date and positive receipt total.")
+            raise HTTPException(422, "Add the store, the total and the date, then save.")
         data = await photo.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
-            raise HTTPException(413, "Choose a photo under 6 MB.")
-    return save_receipt(board_id, user, fields, normalize_photo(data))
+            raise HTTPException(413, "That photo is too big. Try taking it again.")
+    # Public demo uploads are kept as demo rows: visible to demo visitors, excluded from real spend.
+    return save_receipt(board_id, user, fields, normalize_photo(data), sample=demo)
+
+
+async def read_upload(request):
+    length = request.headers.get("content-length", "")
+    if not length.isdigit() or int(length) > MAX_UPLOAD + 16384:
+        raise HTTPException(413, "That photo is too big. Try taking it again.")
+    async with request.form(max_files=1, max_fields=1) as form:
+        photo = form.get("photo")
+        if not isinstance(photo, UploadFile):
+            raise HTTPException(422, "Snap a photo of the receipt first.")
+        data = await photo.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "That photo is too big. Try taking it again.")
+    return data
+
+
+@router.post("/scan")
+async def scan(board_id: int, request: Request, user=Depends(current_user)):
+    """Suggest store, total and date from a photo. Saves nothing."""
+    with closing(connect()) as conn:
+        worker_board(conn, board_id, user)
+    if not receipt_ocr.available() and not receipt_ocr._key():
+        raise HTTPException(503, "Receipt reading is not available on this server.")
+    data = await read_upload(request)
+    normalize_photo(data)  # same image checks as a saved receipt
+    try:
+        found = await run_in_threadpool(receipt_ocr.suggest, data)
+    except Exception:
+        found = None
+    if not found:
+        raise HTTPException(422, "Couldn't make that one out. Just type the details.")
+    return found
 
 
 @router.post("/sample", status_code=201)
@@ -108,7 +146,7 @@ def sample_receipt(board_id: int, payload: SampleRequest, user=Depends(current_u
                         fill="black", font_size=22, spacing=5)
     output = BytesIO()
     image.save(output, "JPEG")
-    return save_receipt(board_id, user, fields, output.getvalue(), sample=True)
+    return save_receipt(board_id, user, fields, output.getvalue(), sample=True, reuse=True)
 
 
 def visibility(user):
