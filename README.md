@@ -358,3 +358,14 @@ Public login-free demo visitors can now upload a real receipt photo. Those rows
 are stored as demo rows: visible to demo visitors, excluded from signed-in spend,
 and capped at 25 per job per day. The form warns that anyone with the link can
 see them. "Use sample receipt" remains as an option.
+
+## Team logins and trade sections (Dec 15, after the Dec 12 meeting)
+
+**Crew → Team logins** lets a signed-in office account add a person (office or
+field crew), and shows a username plus a temporary password once, with a
+"Copy a text for them" button. "New password" makes a fresh one and signs that
+person out everywhere. Login-free demo visitors cannot add people. Endpoints:
+`GET/POST /api/people`, `POST /api/people/{id}/reset`.
+
+Estimate section names now suggest the 16 construction divisions Anthony uses
+(general requirements through electrical); any name can still be typed.
