@@ -75,7 +75,42 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
   const [notice, setNotice] = useState('')
   const [generation, setGeneration] = useState(0)
   const key = useRef(null)
+  const formRef = useRef(null)
+  const touched = useRef(new Set())
+  const scanId = useRef(0)
+  const [scan, setScan] = useState('')
+  const [prepared, setPrepared] = useState(null)
   const path = '/work/' + boardId + '/receipts'
+
+  function closeForm() {
+    setFormOpen(false); setFile(null); setPrepared(null); setScan(''); key.current = null
+    touched.current = new Set(); scanId.current += 1
+  }
+
+  async function choose(chosen) {
+    if (!chosen) return
+    setFile(chosen)
+    setError('')
+    const run = ++scanId.current
+    setScan('reading')
+    try {
+      const photo = await preparePhoto(chosen, 'receipt photo')
+      if (run !== scanId.current) return
+      setPrepared(photo)
+      const body = new FormData()
+      body.set('photo', photo, 'receipt.jpg')
+      const found = await request(path + '/scan', { method: 'POST', headers: { 'X-Talley-Request': '1' }, body })
+      if (run !== scanId.current || !formRef.current) return
+      const fields = formRef.current.elements
+      const fill = (name, value) => { if (value != null && value !== '' && !touched.current.has(name)) fields[name].value = value }
+      fill('vendor', found.vendor)
+      fill('total', found.amount_cents ? (found.amount_cents / 100).toFixed(2) : null)
+      fill('purchased_on', found.purchased_on)
+      setScan(found.vendor || found.amount_cents || found.purchased_on ? 'filled' : 'empty')
+    } catch (err) {
+      if (run === scanId.current) setScan(err.status === 503 ? '' : 'empty')
+    }
+  }
   useEffect(() => {
     if (preview) return
     let active = true
@@ -103,20 +138,19 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
     setNotice('')
     key.current ??= crypto.randomUUID()
     try {
-      if (ledger.sample_only) {
+      if (event.nativeEvent?.submitter?.name === 'sample') {
         await send(path + '/sample', 'POST', { request_key: key.current })
       } else {
+        if (!file) throw new Error('Take or choose a receipt photo first.')
         const body = new FormData(event.currentTarget)
         body.set('amount_cents', String(Math.round(Number(body.get('total')) * 100)))
         body.delete('total')
         body.set('request_key', key.current)
-        body.set('photo', await preparePhoto(file, 'receipt photo'), 'receipt.jpg')
+        body.set('photo', prepared || await preparePhoto(file, 'receipt photo'), 'receipt.jpg')
         await request(path, { method: 'POST', headers: { 'X-Talley-Request': '1' }, body })
       }
-      setNotice(ledger.sample_only ? 'Sample receipt is on this job.' : 'Receipt saved to this job.')
-      setFormOpen(false)
-      setFile(null)
-      key.current = null
+      setNotice('Receipt saved to this job.')
+      closeForm()
       setGeneration(v => v + 1)
     } catch (err) { setError(err.message) }
     finally { setBusy(false) }
@@ -135,21 +169,28 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
           <div><p className="text-sm text-steel">Receipt spend</p><p className="tabular text-xl font-semibold">{dollars(ledger.total_cents)}</p></div>
           {budgetCents != null && <div><p className="text-sm text-steel">Cost budget</p><p className="tabular text-xl font-semibold">{dollars(budgetCents)}</p></div>}
         </div>}
-        {formOpen && <form onSubmit={submit} className="space-y-4 rounded-lg border border-line p-4">
-          {ledger.sample_only ? <p className="text-sm text-steel">Try the sample materials receipt for $48.72. Sign in to upload a photo from your phone.</p> : <>
-            <div className="flex flex-wrap gap-2">
-              <label className="btn-ghost relative cursor-pointer"><Camera size={17} />Take photo<input aria-label="Take a receipt photo" className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/*" capture="environment" onChange={e => { if (e.target.files[0]) setFile(e.target.files[0]) }} disabled={busy} /></label>
-              <label className="btn-ghost relative cursor-pointer">Choose photo<input aria-label="Choose receipt photo" className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/*" onChange={e => { if (e.target.files[0]) setFile(e.target.files[0]) }} disabled={busy} /></label>
-            </div>
-            {file && <p className="break-words text-sm text-steel">{file.name}</p>}
-            <Field label="Store or supplier" name="vendor" required maxLength={120} placeholder="e.g. Home Depot" disabled={busy} />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Receipt total ($)" name="total" required type="number" min="0.01" max="1000000" step="0.01" inputMode="decimal" placeholder="0.00" disabled={busy} />
-              <Field label="Purchase date" name="purchased_on" required type="date" defaultValue={localDate()} disabled={busy} />
-            </div>
-          </>}
+        {formOpen && <form ref={formRef} onSubmit={submit} className="space-y-4 rounded-lg border border-line p-4"
+          onInput={e => { if (e.target.name) touched.current.add(e.target.name) }}>
+          {ledger.sample_only && <p className="text-sm text-steel">Public demo: anyone with this link can see photos saved here. Use a test receipt, not a real customer's.</p>}
+          <div className="flex flex-wrap gap-2">
+            <label className="btn-ghost relative cursor-pointer"><Camera size={17} />Take photo<input aria-label="Take a receipt photo" className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/*" capture="environment" onChange={e => choose(e.target.files[0])} disabled={busy} /></label>
+            <label className="btn-ghost relative cursor-pointer">Choose photo<input aria-label="Choose receipt photo" className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/*" onChange={e => choose(e.target.files[0])} disabled={busy} /></label>
+          </div>
+          {file && <p className="break-words text-sm text-steel">{file.name}</p>}
+          {scan === 'reading' && <p className="text-sm text-steel" role="status">Reading receipt…</p>}
+          {scan === 'filled' && <p className="text-sm text-steel" role="status">Filled in from the photo. Check each field before saving.</p>}
+          {scan === 'empty' && <p className="text-sm text-steel" role="status">Couldn't read this receipt. Enter the details below.</p>}
+          <Field label="Store or supplier" name="vendor" required maxLength={120} placeholder="e.g. Home Depot" disabled={busy} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Receipt total ($)" name="total" required type="number" min="0.01" max="1000000" step="0.01" inputMode="decimal" placeholder="0.00" disabled={busy} />
+            <Field label="Purchase date" name="purchased_on" required type="date" defaultValue={localDate()} disabled={busy} />
+          </div>
           <Alert message={error} />
-          <div className="flex flex-wrap gap-2"><button className="btn-primary" disabled={busy}>{busy ? 'Saving…' : ledger.sample_only ? 'Save sample receipt' : 'Save receipt'}</button><button className="btn-ghost" type="button" disabled={busy} onClick={() => { setFormOpen(false); setFile(null); key.current = null }}>Cancel</button></div>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-primary" disabled={busy || scan === 'reading'}>{busy ? 'Saving…' : 'Save receipt'}</button>
+            <button className="btn-ghost" type="button" disabled={busy} onClick={closeForm}>Cancel</button>
+            {ledger.sample_only && <button className="btn-ghost" name="sample" formNoValidate disabled={busy}>Use sample receipt</button>}
+          </div>
         </form>}
         <Alert tone="ok" message={notice} />
         {ledger.count === 0 ? <p className="text-sm text-steel">No receipts submitted yet.</p> :
