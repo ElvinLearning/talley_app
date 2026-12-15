@@ -20,7 +20,7 @@ test('receipt photo is read and pre-fills the form', async ({ page, browser, bas
     const box = page.getByRole('region', { name: 'Job receipts' })
     await box.getByRole('button', { name: 'Add receipt' }).click()
     await box.getByLabel('Take a receipt photo').setInputFiles({ name: 'IMG_2041.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync('../backend/tests/fixture_receipt.jpg') })
-    await expect(box.getByText('Filled in from the photo. Check each field before saving.')).toBeVisible({ timeout: 30000 })
+    await expect(box.getByText('Got it! Give these a quick look before you save.')).toBeVisible({ timeout: 30000 })
     await expect(box.getByLabel('Store or supplier')).toHaveValue('Home Depot')
     await expect(box.getByLabel('Receipt total ($)')).toHaveValue('54.41')
     await expect(box.getByLabel('Purchase date')).toHaveValue('2026-12-14')

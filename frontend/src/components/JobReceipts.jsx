@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, ReceiptText } from 'lucide-react'
+import { Camera, Loader2, ReceiptText } from 'lucide-react'
 import { Alert, Field } from './ui'
 import { API_BASE, request, send } from '../lib/api'
 import { dollars, shortDate } from '../lib/format'
@@ -80,16 +80,19 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
   const scanId = useRef(0)
   const [scan, setScan] = useState('')
   const [prepared, setPrepared] = useState(null)
+  const [photoUrl, setPhotoUrl] = useState('')
+  useEffect(() => () => { if (photoUrl) URL.revokeObjectURL(photoUrl) }, [photoUrl])
   const path = '/work/' + boardId + '/receipts'
 
   function closeForm() {
-    setFormOpen(false); setFile(null); setPrepared(null); setScan(''); key.current = null
+    setFormOpen(false); setFile(null); setPrepared(null); setScan(''); setPhotoUrl(''); key.current = null
     touched.current = new Set(); scanId.current += 1
   }
 
   async function choose(chosen) {
     if (!chosen) return
     setFile(chosen)
+    setPhotoUrl(URL.createObjectURL(chosen))
     setError('')
     const run = ++scanId.current
     setScan('reading')
@@ -141,7 +144,7 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
       if (event.nativeEvent?.submitter?.name === 'sample') {
         await send(path + '/sample', 'POST', { request_key: key.current })
       } else {
-        if (!file) throw new Error('Take or choose a receipt photo first.')
+        if (!file) throw new Error('Snap a photo of the receipt first.')
         const body = new FormData(event.currentTarget)
         body.set('amount_cents', String(Math.round(Number(body.get('total')) * 100)))
         body.delete('total')
@@ -171,15 +174,15 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
         </div>}
         {formOpen && <form ref={formRef} onSubmit={submit} className="space-y-4 rounded-lg border border-line p-4"
           onInput={e => { if (e.target.name) touched.current.add(e.target.name) }}>
-          {ledger.sample_only && <p className="text-sm text-steel">Public demo: anyone with this link can see photos saved here. Use a test receipt, not a real customer's.</p>}
+          {ledger.sample_only && <p className="text-sm text-steel">Heads up: this is the shared demo, so anyone with the link can see photos saved here. Use a test receipt.</p>}
           <div className="flex flex-wrap gap-2">
             <label className="btn-ghost relative cursor-pointer"><Camera size={17} />Take photo<input aria-label="Take a receipt photo" className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/*" capture="environment" onChange={e => choose(e.target.files[0])} disabled={busy} /></label>
             <label className="btn-ghost relative cursor-pointer">Choose photo<input aria-label="Choose receipt photo" className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/*" onChange={e => choose(e.target.files[0])} disabled={busy} /></label>
           </div>
-          {file && <p className="break-words text-sm text-steel">{file.name}</p>}
-          {scan === 'reading' && <p className="text-sm text-steel" role="status">Reading receipt…</p>}
-          {scan === 'filled' && <p className="text-sm text-steel" role="status">Filled in from the photo. Check each field before saving.</p>}
-          {scan === 'empty' && <p className="text-sm text-steel" role="status">Couldn't read this receipt. Enter the details below.</p>}
+          {photoUrl && <img src={photoUrl} alt="Your receipt photo" className="max-h-56 w-auto rounded-lg border border-line" />}
+          {scan === 'reading' && <p className="flex items-center gap-2 text-sm text-steel" role="status"><Loader2 size={16} className="animate-spin" />Just a sec, reading your receipt…</p>}
+          {scan === 'filled' && <p className="text-sm text-ok" role="status">Got it! Give these a quick look before you save.</p>}
+          {scan === 'empty' && <p className="text-sm text-steel" role="status">Couldn't make that one out. Just type the details below.</p>}
           <Field label="Store or supplier" name="vendor" required maxLength={120} placeholder="e.g. Home Depot" disabled={busy} />
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Receipt total ($)" name="total" required type="number" min="0.01" max="1000000" step="0.01" inputMode="decimal" placeholder="0.00" disabled={busy} />
@@ -187,7 +190,7 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
           </div>
           <Alert message={error} />
           <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" disabled={busy || scan === 'reading'}>{busy ? 'Saving…' : 'Save receipt'}</button>
+            <button className="btn-primary" disabled={busy || scan === 'reading'}>{busy ? 'Saving…' : scan === 'reading' ? 'One sec…' : 'Save receipt'}</button>
             <button className="btn-ghost" type="button" disabled={busy} onClick={closeForm}>Cancel</button>
             {ledger.sample_only && <button className="btn-ghost" name="sample" formNoValidate disabled={busy}>Use sample receipt</button>}
           </div>

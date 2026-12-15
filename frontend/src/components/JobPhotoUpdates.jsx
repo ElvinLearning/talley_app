@@ -42,7 +42,7 @@ export default function JobPhotoUpdates({ boardId, worker = false, preview = fal
   async function submit(event) {
     event.preventDefault()
     if (busy) return
-    if (!file) { setError('Take or choose a photo first.'); return }
+    if (!file) { setError('Snap a photo first.'); return }
     setBusy(true)
     setError('')
     setNotice('')

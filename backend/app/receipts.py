@@ -44,7 +44,7 @@ def normalize_photo(data, label="receipt photo"):
     try:
         with Image.open(BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
             if image.width * image.height > 24_000_000:
-                raise HTTPException(422, f"Choose a smaller {label}.")
+                raise HTTPException(422, "That photo is too big. Try taking it again.")
             image.thumbnail((2000, 2600))
             clean = ImageOps.exif_transpose(image).convert("RGB")
             clean.info.clear()
@@ -52,7 +52,7 @@ def normalize_photo(data, label="receipt photo"):
             clean.save(output, "JPEG", quality=86)
             return output.getvalue()
     except (OSError, ValueError, Image.DecompressionBombError, UnidentifiedImageError):
-        raise HTTPException(422, f"Choose a readable JPEG, PNG or WebP {label}.")
+        raise HTTPException(422, "That photo didn't come through. Try taking it again.")
 
 
 def save_receipt(board_id, user, fields, photo, sample=False, reuse=False):
@@ -82,22 +82,22 @@ async def upload(board_id: int, request: Request, user=Depends(current_user)):
         worker_board(conn, board_id, user)
         if demo and conn.execute("""SELECT COUNT(*) AS c FROM job_receipts WHERE board_id=? AND sample=1
                                     AND created_at >= ?""", (board_id, date.today().isoformat())).fetchone()["c"] >= DEMO_DAILY_LIMIT:
-            raise HTTPException(429, "This demo job has reached today's photo limit. Try again tomorrow.")
+            raise HTTPException(429, "This demo job has had a lot of photos today. Try again tomorrow.")
     # The app sends a multipart file with a known length. Bound the entire request before decoding.
     length = request.headers.get("content-length", "")
     if not length.isdigit() or int(length) > MAX_UPLOAD + 16384:
-        raise HTTPException(413, "Choose a photo under 6 MB.")
+        raise HTTPException(413, "That photo is too big. Try taking it again.")
     async with request.form(max_files=1, max_fields=4) as form:
         photo = form.get("photo")
         if not isinstance(photo, UploadFile):
-            raise HTTPException(422, "Attach a receipt photo.")
+            raise HTTPException(422, "Snap a photo of the receipt first.")
         try:
             fields = ReceiptFields.model_validate({k: v for k, v in form.items() if k != "photo"})
         except ValidationError:
-            raise HTTPException(422, "Enter a store, valid purchase date and positive receipt total.")
+            raise HTTPException(422, "Add the store, the total and the date, then save.")
         data = await photo.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
-            raise HTTPException(413, "Choose a photo under 6 MB.")
+            raise HTTPException(413, "That photo is too big. Try taking it again.")
     # Public demo uploads are kept as demo rows: visible to demo visitors, excluded from real spend.
     return save_receipt(board_id, user, fields, normalize_photo(data), sample=demo)
 
@@ -105,14 +105,14 @@ async def upload(board_id: int, request: Request, user=Depends(current_user)):
 async def read_upload(request):
     length = request.headers.get("content-length", "")
     if not length.isdigit() or int(length) > MAX_UPLOAD + 16384:
-        raise HTTPException(413, "Choose a photo under 6 MB.")
+        raise HTTPException(413, "That photo is too big. Try taking it again.")
     async with request.form(max_files=1, max_fields=1) as form:
         photo = form.get("photo")
         if not isinstance(photo, UploadFile):
-            raise HTTPException(422, "Attach a receipt photo.")
+            raise HTTPException(422, "Snap a photo of the receipt first.")
         data = await photo.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "Choose a photo under 6 MB.")
+        raise HTTPException(413, "That photo is too big. Try taking it again.")
     return data
 
 
@@ -130,7 +130,7 @@ async def scan(board_id: int, request: Request, user=Depends(current_user)):
     except Exception:
         found = None
     if not found:
-        raise HTTPException(422, "Could not read this receipt. Enter the details by hand.")
+        raise HTTPException(422, "Couldn't make that one out. Just type the details.")
     return found
 
 
