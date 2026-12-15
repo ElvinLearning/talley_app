@@ -183,7 +183,7 @@ test('workers get only field steps and the guide never requests office data', as
   await panel(page).getByRole('button', { name: 'Finish', exact: true }).click()
   await noOverflow(page)
   expect(requests.every(request => request.method === 'GET')).toBeTruthy()
-  const fieldPaths = ['/api/auth/me', '/api/work', `/api/work/${records.board.id}`, `/api/work/${records.board.id}/receipts`]
+  const fieldPaths = ['/api/auth/me', '/api/work', `/api/work/${records.board.id}`, `/api/work/${records.board.id}/receipts`, `/api/work/${records.board.id}/updates`]
   expect(requests.every(request => fieldPaths.includes(request.path))).toBeTruthy()
 })
 

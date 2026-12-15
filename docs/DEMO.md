@@ -19,8 +19,8 @@ an AI prompt. Only the usual explicit screen actions save changes.
 
 The AI test supports models, role prompts, browser voice and read-aloud replies.
 It sends the entered conversation and selected role prompt, not job history.
-It is not yet the historical-data estimator Anthony described. Photo uploads
-remain unfinished; time/GPS, phone screening and external workflow connections
+It is not yet the historical-data estimator Anthony described. Field progress
+photos with descriptions work for signed-in crew; time/GPS, phone screening and external workflow connections
 are not active. The instructions distinguish those from working features.
 
 ## Hands-on sample job

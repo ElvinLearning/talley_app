@@ -1,4 +1,5 @@
 import JobReceipts from '../components/JobReceipts'
+import JobPhotoUpdates from '../components/JobPhotoUpdates'
 // The field crew's view. Deliberately two steps and nothing else:
 // my jobs → my tasks on a job → set status, add a note, save.
 // Everything shown comes from /api/work, which never includes prices.
@@ -254,6 +255,7 @@ export function WorkerJob({ boardId, preview = false }) {
         {job.address}
       </p>
 
+      <div className="mt-4"><JobPhotoUpdates boardId={boardId} worker preview={preview} /></div>
       <div className="mt-4"><JobReceipts boardId={boardId} worker preview={preview} /></div>
       {job.scope ? (
         <details className="card mt-4 group" open={mine.length === 0}>

@@ -22,7 +22,8 @@ it does not switch accounts or expose editing controls.
 
 The separate AI test page now supports server-backed model/role chat and optional
 browser voice features. It does not use job history to generate estimates.
-Photo uploads, time/GPS, phone screening and live business integrations remain
+Worker progress photos with descriptions are now included (see "Field photo updates"
+below). Time/GPS, phone screening and live business integrations remain
 unfinished. See [demo steps and decisions](docs/DEMO.md).
 
 ## Today, historical evidence and integration foundation — November 12, 2026
@@ -249,8 +250,8 @@ Capacitor configuration is retained as historical source, but native packaging i
 outside this browser pass and its command-line tool carries known advisories
 (see [build notes](docs/BUILD-NOTES.md)).
 
-No emails, payments, accounting integrations, production AI, phone routing,
-photo-upload system or production launch are added here. The marketing website
+No emails, payments, accounting integrations, production AI, phone routing
+or production launch are added here. The marketing website
 repository is untouched. This pass follows the latest user-requested manual
 estimating workflow; it does not assert that a contract/change order was executed.
 
@@ -321,3 +322,20 @@ On a login-free demo, the public questionnaire uses fictional contact and scope
 fields, never sends a visitor to a live calendar, and the guest office can add
 and view only sample receipts. Sign in to try a camera upload with a synthetic
 receipt. Use a private workspace for real clients and purchases.
+
+## Field photo updates (Phase 1 acceptance)
+
+Assigned crew open **My jobs → job → Add photo update**, take or choose a photo,
+write a short description (up to 280 characters) and send it. The server stamps
+the time. The office sees the photo, description, sender and time under
+**Photo updates from the field** on that job's page and project board, and an
+entry is added to the job's activity. Workers see only their own updates on jobs
+they are currently assigned to; other workers and unassigned jobs return 404.
+Retries with the same request key do not create duplicates. Photos are
+re-encoded as JPEG with metadata (including any phone GPS tags) stripped, stored
+in SQLite with the job, and served `no-store`. Login-free demo visitors cannot
+upload; sign in as `worker.demo` to demonstrate it.
+
+Endpoints: `POST /api/work/{board_id}/updates` (multipart `photo`, `description`,
+`request_key`), `GET /api/work/{board_id}/updates`, `GET /api/work/{board_id}/updates/{id}/photo`.
+Migration `006_photo_updates.sql` is additive.
