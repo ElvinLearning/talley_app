@@ -1,4 +1,5 @@
 import JobReceipts from '../components/JobReceipts'
+import JobPhotoUpdates from '../components/JobPhotoUpdates'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, FileText, Lock, Mail, MapPin, Phone, Plus } from 'lucide-react'
 import ActivityList from '../components/ActivityList'
@@ -317,6 +318,7 @@ export default function JobPage({ jobId }) {
 
         <div className="min-w-0 space-y-5" style={{ gridArea: 'main' }}>
           {board ? <ProjectTasks board={board} team={team} reload={load} openTask={openTask} onOpenTask={setOpenTask} addSignal={addTaskSignal} /> : null}
+          {job.project && <JobPhotoUpdates boardId={job.project.board_id} />}
           {job.project && <JobReceipts boardId={job.project.board_id} budgetCents={job.project.budget_cents} />}
           <Estimates job={job} busy={busy} onBuild={build} />
           {board ? <ActivityList entries={board.activity} /> : null}

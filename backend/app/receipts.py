@@ -37,11 +37,11 @@ class SampleRequest(StrictModel):
     request_key: UUID
 
 
-def normalize_photo(data):
+def normalize_photo(data, label="receipt photo"):
     try:
         with Image.open(BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
             if image.width * image.height > 24_000_000:
-                raise HTTPException(422, "Choose a smaller receipt photo.")
+                raise HTTPException(422, f"Choose a smaller {label}.")
             image.thumbnail((2000, 2600))
             clean = ImageOps.exif_transpose(image).convert("RGB")
             clean.info.clear()
@@ -49,7 +49,7 @@ def normalize_photo(data):
             clean.save(output, "JPEG", quality=86)
             return output.getvalue()
     except (OSError, ValueError, Image.DecompressionBombError, UnidentifiedImageError):
-        raise HTTPException(422, "Choose a readable JPEG, PNG or WebP receipt photo.")
+        raise HTTPException(422, f"Choose a readable JPEG, PNG or WebP {label}.")
 
 
 def save_receipt(board_id, user, fields, photo, sample=False):

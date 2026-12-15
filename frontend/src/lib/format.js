@@ -120,3 +120,10 @@ export function stampDate(stamp) {
   if (!parsed) return ''
   return parsed.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 }
+
+/** "Dec 15, 3:42 PM" in the viewer's local time, from a UTC server timestamp. */
+export function stampLabel(stamp) {
+  const date = parseStamp(stamp)
+  if (!date) return '—'
+  return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}

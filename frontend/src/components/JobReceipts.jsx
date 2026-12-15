@@ -3,33 +3,11 @@ import { Camera, ReceiptText } from 'lucide-react'
 import { Alert, Field } from './ui'
 import { API_BASE, request, send } from '../lib/api'
 import { dollars, shortDate } from '../lib/format'
+import { preparePhoto } from '../lib/photo'
 
 const localDate = () => {
   const today = new Date()
   return new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-}
-
-async function preparePhoto(file) {
-  if (!file?.size) throw new Error('Choose a receipt photo.')
-  if (file.size > 35 * 1024 * 1024) throw new Error('Choose a photo smaller than 35 MB.')
-  const url = URL.createObjectURL(file)
-  try {
-    const image = new Image()
-    image.src = url
-    await image.decode()
-    const scale = Math.min(1, 2400 / Math.max(image.naturalWidth, image.naturalHeight))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
-    const context = canvas.getContext('2d')
-    context.fillStyle = 'white'
-    context.fillRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(image, 0, 0, canvas.width, canvas.height)
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88))
-    if (!blob) throw new Error()
-    return blob
-  } catch { throw new Error('This photo could not be opened. Choose a JPEG or PNG, or take a new photo.') }
-  finally { URL.revokeObjectURL(url) }
 }
 
 function ReceiptAdjustment({ item, path, onSaved }) {
@@ -132,7 +110,7 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
         body.set('amount_cents', String(Math.round(Number(body.get('total')) * 100)))
         body.delete('total')
         body.set('request_key', key.current)
-        body.set('photo', await preparePhoto(file), 'receipt.jpg')
+        body.set('photo', await preparePhoto(file, 'receipt photo'), 'receipt.jpg')
         await request(path, { method: 'POST', headers: { 'X-Talley-Request': '1' }, body })
       }
       setNotice(ledger.sample_only ? 'Sample receipt is on this job.' : 'Receipt saved to this job.')

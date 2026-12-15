@@ -564,3 +564,51 @@ def test_google_adapter_from_mock_provider_only_returns_busy_status(monkeypatch)
     assert module.google_availability(1800000000, 30, demo=True) == "not_connected"
     monkeypatch.delenv("TALLEY_GOOGLE_REFRESH_TOKEN")
     assert module.google_availability(1800000000, 30) == "unavailable"
+
+
+def test_phase1_acceptance_lead_to_worker_photo_update(client, monkeypatch):
+    """Agreement 6.3: admin creates a lead, links it to a job, assigns a worker and updates
+    status; the worker opens only assigned work and submits a photo with a description;
+    the admin sees that update under the correct job."""
+    from io import BytesIO
+    from uuid import uuid4
+    from PIL import Image
+    image = BytesIO()
+    Image.new("RGB", (64, 32), "gray").save(image, "PNG")
+    j, e = approved(client)
+    assert client.get(f"/api/jobs/{j['id']}").json()["status"] != "complete"
+    board = client.post(f"/api/estimates/{e['id']}/convert").json()["board_id"]
+    other_board = client.post("/api/boards", json={"name": "Unassigned property"}).json()["id"]
+    worker = next(w for w in client.get("/api/workers").json() if w["name"] == "Demo field worker")
+    assert client.put(f"/api/boards/{board}/assignments", json={"user_ids": [worker["id"]]}).status_code == 200
+    assert client.patch(f"/api/jobs/{j['id']}/status", json={"status": "active"}).status_code == 200
+    path = f"/api/work/{board}/updates"
+    fields = dict(request_key=str(uuid4()), description="Cabinets hung on the north wall")
+
+    def upload(p=path, data=None, f=fields):
+        return client.post(p, data=f, files={"photo": ("site.png", data or image.getvalue(), "image/png")})
+
+    login(client, "worker.demo")
+    assert [w["id"] for w in client.get("/api/work").json()] == [board]
+    assert upload(f"/api/work/{other_board}/updates").status_code == 404
+    assert upload(data=b"not an image").status_code == 422
+    assert upload(f={**fields, "description": "   "}).status_code == 422
+    row = upload()
+    assert row.status_code == 201, row.text
+    assert upload().json() == row.json()  # retry is idempotent
+    mine = client.get(path).json()
+    assert mine["count"] == 1 and mine["items"][0]["description"] == fields["description"]
+    assert mine["items"][0]["created_at"]
+    login(client, "other.demo")
+    assert client.get(path).status_code == 404
+    assert client.get(f"{path}/{row.json()['id']}/photo").status_code == 404
+    login(client)
+    office = client.get(path).json()
+    assert office["items"][0]["submitted_by"] == "Demo field worker"
+    assert client.get(f"{path}/{row.json()['id']}/photo").headers["content-type"] == "image/jpeg"
+    assert client.get(f"/api/work/{other_board}/updates").json()["count"] == 0
+    activity = client.get(f"/api/boards/{board}").json()["activity"]
+    assert any("photo update" in a["message"] for a in activity)
+    client.cookies.clear()
+    monkeypatch.setenv("DEMO_SKIP_LOGIN", "1")
+    assert upload().status_code == 403
