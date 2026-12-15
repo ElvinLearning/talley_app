@@ -55,3 +55,46 @@ def test_public_demo_can_upload_a_real_photo_kept_out_of_real_spend(client, monk
     monkeypatch.delenv("DEMO_SKIP_LOGIN")
     login(client)
     assert client.get(path).json()["total_cents"] == 0  # signed-in office spend excludes demo uploads
+
+
+class FakeResponse:
+    def __init__(self, status, body):
+        self.status_code, self._body = status, body
+
+    def json(self):
+        return self._body
+
+    def raise_for_status(self):
+        pass
+
+
+def test_ai_reader_uses_only_free_vision_models_and_falls_through_rate_limits(monkeypatch):
+    receipt_ocr._vision.update(at=0.0, ids=[])
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    catalog = {"data": [
+        {"id": "paid/vision", "architecture": {"input_modalities": ["text", "image"]}, "pricing": {"prompt": "0.000001", "completion": "0.000002"}},
+        {"id": "free/text-only", "architecture": {"input_modalities": ["text"]}, "pricing": {"prompt": "0", "completion": "0"}},
+        {"id": "google/gemma-3-27b-it:free", "architecture": {"input_modalities": ["text", "image"]}, "pricing": {"prompt": "0", "completion": "0"}},
+        {"id": "qwen/qwen2.5-vl-72b-instruct:free", "architecture": {"input_modalities": ["image", "text"]}, "pricing": {"prompt": "0", "completion": "0"}},
+    ]}
+    calls = []
+    monkeypatch.setattr(receipt_ocr.httpx, "get", lambda *a, **k: FakeResponse(200, catalog))
+
+    def post(url, json, **k):
+        calls.append(json["model"])
+        if json["model"].startswith("qwen"):
+            return FakeResponse(429, {"error": {"message": "rate limited"}})
+        return FakeResponse(200, {"choices": [{"message": {"content":
+            '```json\n{"vendor": "The Home Depot", "total": "$54.41", "date": "2026-12-14"}\n```'}}]})
+    monkeypatch.setattr(receipt_ocr.httpx, "post", post)
+    photo = (Path(__file__).parent / "fixture_receipt.jpg").read_bytes()
+    result = receipt_ocr.suggest(photo)
+    assert calls == ["qwen/qwen2.5-vl-72b-instruct:free", "google/gemma-3-27b-it:free"]
+    assert result == {"vendor": "The Home Depot", "amount_cents": 5441, "purchased_on": "2026-12-14", "source": "ai"}
+
+
+def test_ai_output_is_validated():
+    assert receipt_ocr.from_json('{"vendor": null, "total": "abc", "date": "2031-01-01"}', TODAY) is None
+    assert receipt_ocr.from_json('nothing useful', TODAY) is None
+    assert receipt_ocr.from_json('{"vendor":"Ace","total":12.5,"date":null}', TODAY) == {
+        "vendor": "Ace", "amount_cents": 1250, "purchased_on": None}

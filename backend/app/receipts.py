@@ -121,15 +121,17 @@ async def scan(board_id: int, request: Request, user=Depends(current_user)):
     """Suggest store, total and date from a photo. Saves nothing."""
     with closing(connect()) as conn:
         worker_board(conn, board_id, user)
-    if not receipt_ocr.available():
+    if not receipt_ocr.available() and not receipt_ocr._key():
         raise HTTPException(503, "Receipt reading is not available on this server.")
     data = await read_upload(request)
     normalize_photo(data)  # same image checks as a saved receipt
     try:
-        text = await run_in_threadpool(receipt_ocr.read_text, data)
+        found = await run_in_threadpool(receipt_ocr.suggest, data)
     except Exception:
+        found = None
+    if not found:
         raise HTTPException(422, "Could not read this receipt. Enter the details by hand.")
-    return receipt_ocr.parse(text)
+    return found
 
 
 @router.post("/sample", status_code=201)

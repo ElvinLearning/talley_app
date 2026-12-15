@@ -343,12 +343,16 @@ Migration `006_photo_updates.sql` is additive.
 ## Receipt reading (OCR) and demo camera uploads
 
 After a receipt photo is taken or chosen, the app sends it to
-`POST /api/work/{board_id}/receipts/scan`, which reads it with Tesseract on the
-server and fills in store, total and purchase date. Nothing is saved until the
-person checks the fields and taps Save. Fields the person already typed are not
-overwritten. Nothing is sent to an outside service. If Tesseract is missing the
-endpoint returns 503 and the form works by hand. The Dockerfile installs
-`tesseract-ocr`.
+`POST /api/work/{board_id}/receipts/scan`. When `OPENROUTER_API_KEY` is set, the
+server sends a downsized copy of the photo to a free OpenRouter vision model
+(only models priced at $0 that accept images; up to three are tried, since free
+models are often rate-limited). Tesseract on the server is the backup and fills
+any field the model left empty. The form fills store, total and purchase date;
+nothing is saved until the person checks the fields and taps Save, and fields
+already typed are not overwritten. Note: free OpenRouter models may log prompts
+on the provider side, so use a private paid setup before sending real business
+receipts. With neither OpenRouter nor Tesseract available the endpoint returns
+503 and the form works by hand. The Dockerfile installs `tesseract-ocr`.
 
 Public login-free demo visitors can now upload a real receipt photo. Those rows
 are stored as demo rows: visible to demo visitors, excluded from signed-in spend,

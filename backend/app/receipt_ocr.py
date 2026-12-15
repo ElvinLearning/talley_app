@@ -1,10 +1,20 @@
-"""Read a store name, total and date off a receipt photo with Tesseract.
-Suggestions only: the person checks the fields before saving. Nothing leaves the server."""
+"""Read a store name, total and date off a receipt photo.
+
+First choice: a free vision model on OpenRouter (when OPENROUTER_API_KEY is set),
+which handles crumpled, angled phone photos well. Backup: Tesseract on the server.
+Results are suggestions only: the person checks the fields before saving.
+Only models priced at zero are used, whatever AI_ALLOW_PAID_MODELS says.
+"""
+import base64
+import json
+import os
 import re
+import time
 import shutil
 from datetime import date, timedelta
 from io import BytesIO
 
+import httpx
 from PIL import Image, ImageFilter, ImageOps
 
 try:
@@ -114,3 +124,113 @@ def parse(text, today=None):
     found = find_date(text, today)
     return {"vendor": find_vendor(lines), "amount_cents": find_total(lines),
             "purchased_on": found.isoformat() if found else None}
+
+
+# ---- OpenRouter free vision models -------------------------------------------------
+BASE = "https://openrouter.ai/api/v1"
+PREFER = ("qwen", "gemma-3", "gemini", "llama-3.2", "llama-4", "mistral-small", "pixtral", "kimi")
+PROMPT = ("Read this store receipt. Reply with only JSON, no other text: "
+          '{"vendor": store name or null, "total": final amount paid as a number or null, '
+          '"date": purchase date as YYYY-MM-DD or null}. '
+          "Use the grand total after tax, not the subtotal. If unsure of a field, use null.")
+_vision = {"at": 0.0, "ids": []}
+
+
+def _key():
+    return os.environ.get("OPENROUTER_API_KEY", "").strip()
+
+
+def free_vision_models():
+    if time.time() - _vision["at"] < 3600 and _vision["ids"]:
+        return _vision["ids"]
+    response = httpx.get(f"{BASE}/models", timeout=15)
+    response.raise_for_status()
+    ids = []
+    for m in response.json().get("data", []):
+        arch = m.get("architecture") or {}
+        inputs = arch.get("input_modalities") or []
+        price = m.get("pricing") or {}
+        free = all(str(price.get(k, "1")) in ("0", "0.0") for k in ("prompt", "completion")) and \
+            str(price.get("image", "0")) in ("0", "0.0")
+        if free and "image" in inputs and "text" in (arch.get("output_modalities") or ["text"]):
+            ids.append(m["id"])
+    rank = lambda i: next((n for n, p in enumerate(PREFER) if p in i.lower()), len(PREFER))
+    ids.sort(key=lambda i: (rank(i), i))
+    _vision.update(at=time.time(), ids=ids)
+    return ids
+
+
+def small_jpeg(data):
+    with Image.open(BytesIO(data)) as image:
+        image = ImageOps.exif_transpose(image).convert("RGB")
+    image.thumbnail((1600, 1600))
+    out = BytesIO()
+    image.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
+def from_json(text, today=None):
+    match = re.search(r"\{.*\}", text or "", re.S)
+    if not match:
+        return None
+    try:
+        raw = json.loads(match.group(0))
+    except ValueError:
+        return None
+    today = today or date.today()
+    vendor = raw.get("vendor")
+    vendor = str(vendor).strip()[:120] if vendor and str(vendor).strip().lower() not in ("null", "none") else None
+    cents = None
+    try:
+        total = raw.get("total")
+        if isinstance(total, str):
+            total = total.replace("$", "").replace(",", "").strip()
+        cents = round(float(total) * 100) if total not in (None, "") else None
+    except (TypeError, ValueError):
+        cents = None
+    if cents is not None and not 0 < cents <= 100000000:
+        cents = None
+    found = None
+    m = re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})$", str(raw.get("date") or ""))
+    if m:
+        found = valid(int(m[1]), int(m[2]), int(m[3]), today)
+    result = {"vendor": vendor, "amount_cents": cents, "purchased_on": found.isoformat() if found else None}
+    return result if any(result.values()) else None
+
+
+def read_with_ai(data, tries=3):
+    if not _key():
+        return None
+    url = "data:image/jpeg;base64," + base64.b64encode(small_jpeg(data)).decode()
+    headers = {"Authorization": f"Bearer {_key()}", "X-Title": "Talley receipts",
+               "HTTP-Referer": os.environ.get("PUBLIC_URL", "http://localhost")}
+    for model in free_vision_models()[:tries]:
+        try:
+            r = httpx.post(f"{BASE}/chat/completions", headers=headers, timeout=25, json={
+                "model": model, "max_tokens": 200, "temperature": 0,
+                "messages": [{"role": "user", "content": [{"type": "text", "text": PROMPT},
+                                                          {"type": "image_url", "image_url": {"url": url}}]}]})
+        except httpx.HTTPError:
+            continue
+        if r.status_code != 200 or r.json().get("error"):
+            continue  # free models are often rate-limited; try the next one
+        text = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        if result := from_json(text):
+            return result
+    return None
+
+
+def suggest(data):
+    """AI first, Tesseract fills any gaps or takes over if AI is unavailable."""
+    ai = None
+    try:
+        ai = read_with_ai(data)
+    except Exception:
+        ai = None
+    if ai and all(ai.values()):
+        return {**ai, "source": "ai"}
+    ocr = parse(read_text(data)) if available() else None
+    if not ai and not ocr:
+        return None
+    merged = {k: (ai or {}).get(k) or (ocr or {}).get(k) for k in ("vendor", "amount_cents", "purchased_on")}
+    return {**merged, "source": "ai" if ai else "ocr"}
