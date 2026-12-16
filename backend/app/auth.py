@@ -8,6 +8,7 @@ from contextlib import closing
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from .db import connect
+from .private_install import private_mode, revoked
 
 router = APIRouter(prefix="/api/auth")
 
@@ -27,8 +28,10 @@ def current_user(request: Request):
         row = conn.execute("""SELECT u.id,u.username,u.name,u.role,u.team_id FROM sessions s
           JOIN users u ON u.id=s.user_id WHERE token_hash=? AND expires_at>?""",
           (hashlib.sha256(token.encode()).hexdigest(), int(time.time()))).fetchone()
+        if row and revoked(conn, row["id"]):
+            row = None
     # Explicit demo-only access; real sessions retain their assigned role.
-    if not row and os.environ.get("DEMO_MODE") == "1" and os.environ.get("DEMO_SKIP_LOGIN") == "1":
+    if not row and not private_mode() and os.environ.get("DEMO_MODE") == "1" and os.environ.get("DEMO_SKIP_LOGIN") == "1":
         with closing(connect()) as conn:
             row = conn.execute("SELECT id,username,name,role,team_id FROM users WHERE username='admin.demo' AND role='admin'").fetchone()
         if row:
@@ -57,7 +60,7 @@ def login(payload: Login, response: Response):
         user = conn.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
         # Perform the expensive hash for unknown accounts, too.
         valid = verify_password(payload.password, user["password_hash"]) if user else bool(hash_password(payload.password) and False)
-        if not valid:
+        if not valid or (user and revoked(conn, user["id"])):
             failures = (attempt["failures"] if attempt and attempt["blocked_until"] == 0 else 0) + 1
             conn.execute("INSERT OR REPLACE INTO login_attempts VALUES (?,?,?)",
                          (username, failures, now + 300 if failures >= 5 else 0))
