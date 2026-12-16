@@ -40,21 +40,35 @@ def test_scan_reads_a_phone_photo_and_saves_nothing(client):
     assert client.post(f"/api/work/{board}/receipts/scan", files={"photo": ("r.jpg", photo, "image/jpeg")}).status_code == 404
 
 
-def test_public_demo_can_upload_a_real_photo_kept_out_of_real_spend(client, monkeypatch):
+def test_public_demo_blocks_real_receipt_upload_and_ocr_but_accepts_single_sample(client, monkeypatch):
     board = client.post("/api/boards", json={"name": "Demo camera project"}).json()["id"]
-    photo = (Path(__file__).parent / "fixture_receipt.jpg").read_bytes()
     client.cookies.clear()
     monkeypatch.setenv("DEMO_SKIP_LOGIN", "1")
     path = f"/api/work/{board}/receipts"
-    for vendor in ("Home Depot", "Lowe's"):
-        fields = dict(request_key=str(uuid4()), vendor=vendor, purchased_on="2026-12-14", amount_cents="5441")
-        assert client.post(path, data=fields, files={"photo": ("r.jpg", photo, "image/jpeg")}).status_code == 201
+    fields = dict(request_key=str(uuid4()), vendor="Example Supply", purchased_on="2026-12-14", amount_cents="5441")
+    photo = {"photo": ("r.jpg", b"synthetic content", "image/jpeg")}
+    assert client.post(path, data=fields, files=photo).status_code == 403
+    assert client.post(path + "/scan", files=photo).status_code == 403
+    assert client.get(path).json()["count"] == 0
+    for _ in range(2):
+        assert client.post(path + "/sample", json={"request_key": str(uuid4())}).status_code == 201
     ledger = client.get(path).json()
-    assert ledger["count"] == 2 and ledger["total_cents"] == 10882
+    assert ledger["count"] == 1 and ledger["total_cents"] == 4872
     assert client.get(f"{path}/{ledger['items'][0]['id']}/photo").headers["content-type"] == "image/jpeg"
     monkeypatch.delenv("DEMO_SKIP_LOGIN")
     login(client)
-    assert client.get(path).json()["total_cents"] == 0  # signed-in office spend excludes demo uploads
+    assert client.get(path).json()["total_cents"] == 0
+
+
+def test_ai_key_alone_does_not_send_receipt_outside_app(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "not-used")
+    monkeypatch.delenv("TALLEY_RECEIPT_EXTERNAL_OCR", raising=False)
+    monkeypatch.setattr(receipt_ocr, "available", lambda: False)
+    def unexpected(*args, **kwargs):
+        pytest.fail("receipt leaked to the external OCR route")
+    monkeypatch.setattr(receipt_ocr, "read_with_ai", unexpected)
+    assert receipt_ocr.suggest(b"synthetic file") is None
+    assert not receipt_ocr.external_enabled()
 
 
 class FakeResponse:
@@ -71,6 +85,7 @@ class FakeResponse:
 def test_ai_reader_uses_only_free_vision_models_and_falls_through_rate_limits(monkeypatch):
     receipt_ocr._vision.update(at=0.0, ids=[])
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("TALLEY_RECEIPT_EXTERNAL_OCR", "1")
     catalog = {"data": [
         {"id": "paid/vision", "architecture": {"input_modalities": ["text", "image"]}, "pricing": {"prompt": "0.000001", "completion": "0.000002"}},
         {"id": "free/text-only", "architecture": {"input_modalities": ["text"]}, "pricing": {"prompt": "0", "completion": "0"}},

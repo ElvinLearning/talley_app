@@ -90,7 +90,7 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
   }
 
   async function choose(chosen) {
-    if (!chosen) return
+    if (!chosen || ledger?.sample_only) return
     setFile(chosen)
     setPhotoUrl(URL.createObjectURL(chosen))
     setError('')
@@ -141,7 +141,7 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
     setNotice('')
     key.current ??= crypto.randomUUID()
     try {
-      if (event.nativeEvent?.submitter?.name === 'sample') {
+      if (ledger?.sample_only) {
         await send(path + '/sample', 'POST', { request_key: key.current })
       } else {
         if (!file) throw new Error('Snap a photo of the receipt first.')
@@ -174,7 +174,7 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
         </div>}
         {formOpen && <form ref={formRef} onSubmit={submit} className="space-y-4 rounded-lg border border-line p-4"
           onInput={e => { if (e.target.name) touched.current.add(e.target.name) }}>
-          {ledger.sample_only && <p className="text-sm text-steel">Heads up: this is the shared demo, so anyone with the link can see photos saved here. Use a test receipt.</p>}
+          {ledger.sample_only ? <p className="text-sm text-steel">This shared demo only uses a preloaded sample. Sign in to your private workspace to scan or upload your own receipt.</p> : <>
           <div className="flex flex-wrap gap-2">
             <label className="btn-ghost relative cursor-pointer"><Camera size={17} />Take photo<input aria-label="Take a receipt photo" className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/*" capture="environment" onChange={e => choose(e.target.files[0])} disabled={busy} /></label>
             <label className="btn-ghost relative cursor-pointer">Choose photo<input aria-label="Choose receipt photo" className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/*" onChange={e => choose(e.target.files[0])} disabled={busy} /></label>
@@ -188,11 +188,11 @@ export default function JobReceipts({ boardId, budgetCents, worker = false, prev
             <Field label="Receipt total ($)" name="total" required type="number" min="0.01" max="1000000" step="0.01" inputMode="decimal" placeholder="0.00" disabled={busy} />
             <Field label="Purchase date" name="purchased_on" required type="date" defaultValue={localDate()} disabled={busy} />
           </div>
+          </>}
           <Alert message={error} />
           <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" disabled={busy || scan === 'reading'}>{busy ? 'Saving…' : scan === 'reading' ? 'One sec…' : 'Save receipt'}</button>
+            <button className="btn-primary" disabled={busy || scan === 'reading'}>{busy ? 'Saving…' : ledger.sample_only ? 'Use sample receipt' : scan === 'reading' ? 'One sec…' : 'Save receipt'}</button>
             <button className="btn-ghost" type="button" disabled={busy} onClick={closeForm}>Cancel</button>
-            {ledger.sample_only && <button className="btn-ghost" name="sample" formNoValidate disabled={busy}>Use sample receipt</button>}
           </div>
         </form>}
         <Alert tone="ok" message={notice} />

@@ -17,7 +17,6 @@ from .workflow import now, worker_board
 
 router = APIRouter(prefix="/api/work/{board_id}/receipts")
 MAX_UPLOAD = 6 * 1024 * 1024
-DEMO_DAILY_LIMIT = 25
 EFFECTIVE = """COALESCE((SELECT adjusted_cents FROM receipt_adjustments a
                           WHERE a.receipt_id=r.id ORDER BY a.id DESC LIMIT 1), r.amount_cents)"""
 
@@ -77,12 +76,10 @@ def save_receipt(board_id, user, fields, photo, sample=False, reuse=False):
 
 @router.post("", status_code=201)
 async def upload(board_id: int, request: Request, user=Depends(current_user)):
-    demo = bool(user.get("demo_access"))
+    if user.get("demo_access"):
+        raise HTTPException(403, "The shared demo accepts sample receipts only. Sign in to upload a real receipt.")
     with closing(connect()) as conn:
         worker_board(conn, board_id, user)
-        if demo and conn.execute("""SELECT COUNT(*) AS c FROM job_receipts WHERE board_id=? AND sample=1
-                                    AND created_at >= ?""", (board_id, date.today().isoformat())).fetchone()["c"] >= DEMO_DAILY_LIMIT:
-            raise HTTPException(429, "This demo job has had a lot of photos today. Try again tomorrow.")
     # The app sends a multipart file with a known length. Bound the entire request before decoding.
     length = request.headers.get("content-length", "")
     if not length.isdigit() or int(length) > MAX_UPLOAD + 16384:
@@ -98,8 +95,7 @@ async def upload(board_id: int, request: Request, user=Depends(current_user)):
         data = await photo.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "That photo is too big. Try taking it again.")
-    # Public demo uploads are kept as demo rows: visible to demo visitors, excluded from real spend.
-    return save_receipt(board_id, user, fields, normalize_photo(data), sample=demo)
+    return save_receipt(board_id, user, fields, normalize_photo(data))
 
 
 async def read_upload(request):
@@ -119,9 +115,11 @@ async def read_upload(request):
 @router.post("/scan")
 async def scan(board_id: int, request: Request, user=Depends(current_user)):
     """Suggest store, total and date from a photo. Saves nothing."""
+    if user.get("demo_access"):
+        raise HTTPException(403, "The shared demo accepts sample receipts only. Sign in to scan a real receipt.")
     with closing(connect()) as conn:
         worker_board(conn, board_id, user)
-    if not receipt_ocr.available() and not receipt_ocr._key():
+    if not receipt_ocr.available() and not receipt_ocr.external_enabled():
         raise HTTPException(503, "Receipt reading is not available on this server.")
     data = await read_upload(request)
     normalize_photo(data)  # same image checks as a saved receipt

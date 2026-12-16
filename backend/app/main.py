@@ -22,6 +22,7 @@ from .receipts import router as receipts_router
 from .photo_updates import router as photo_updates_router
 from .people import router as people_router
 from .bootstrap import initialize
+from .private_install import validate_startup
 from .assistant import router as assistant_router
 from .ai import router as ai_router
 
@@ -41,6 +42,7 @@ FROM boards b
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    validate_startup()
     init_db()
     initialize()
     yield
