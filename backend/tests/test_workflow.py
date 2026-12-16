@@ -428,10 +428,10 @@ def test_receipts_spend_photo_retry_and_assignment_boundaries(client, monkeypatc
     for _ in range(2):
         assert client.post(path + "/sample", json={"request_key": str(uuid4())}).status_code == 201
     assert client.get(path).json()["total_cents"] == 4872
-    # Public demo visitors may now upload a real photo; it stays a demo row, out of signed-in spend.
+    # Public demo can use only the built-in sample receipt.
     fields["request_key"] = str(uuid4())
-    assert upload(image.getvalue()).status_code == 201
-    assert client.get(path).json()["total_cents"] == 4872 + 1099
+    assert upload(image.getvalue()).status_code == 403
+    assert client.get(path).json()["total_cents"] == 4872
 
 
 def test_shared_calendar_office_and_website(client):
