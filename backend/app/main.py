@@ -21,6 +21,7 @@ from .walkthroughs import router as walkthrough_router
 from .receipts import router as receipts_router
 from .photo_updates import router as photo_updates_router
 from .people import router as people_router
+from .measurements import router as measurements_router
 from .bootstrap import initialize
 from .assistant import router as assistant_router
 from .ai import router as ai_router
@@ -75,6 +76,7 @@ public_app.include_router(calendar_router)
 public_app.include_router(receipts_router)
 public_app.include_router(photo_updates_router)
 public_app.include_router(people_router)
+public_app.include_router(measurements_router)
 public_app.include_router(workflow_router)
 public_app.include_router(assistant_router)
 public_app.include_router(ai_router)
