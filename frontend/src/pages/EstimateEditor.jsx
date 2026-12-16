@@ -8,6 +8,11 @@ import { KINDS, TAX_BASES, blankLine, editable, isBlankLine, lineKey, payloadOf,
 import { dollars, savedAt, stampDate } from '../lib/format'
 import { href, navigate } from '../lib/router'
 
+// The 16 construction divisions Anthony organizes estimates by. Offered as one-tap section names.
+const TRADES = ['General requirements', 'Site work and demolition', 'Concrete and foundation', 'Masonry', 'Metals',
+  'Carpentry', 'Insulation and roofing', 'Doors and windows', 'Finishes (drywall, paint, flooring, tile)', 'Specialties',
+  'Equipment', 'Cabinets and furnishings', 'Special construction', 'Conveying systems', 'Plumbing and HVAC', 'Electrical']
+
 const LINE_FIELDS = { description: 'Description', quantity: 'Quantity', unit: 'Unit', unit_cost: 'Unit cost' }
 
 /** Saved / unsaved / saving, always in the same place and never colour alone. */
@@ -452,7 +457,8 @@ export default function EstimateEditor({ jobId, estimateId }) {
                     <span className="sr-only">Section {si + 1} name</span>
                     <input
                       className="cell !text-base font-semibold"
-                      placeholder="Section name, e.g. Kitchen"
+                      placeholder="Section name, e.g. Carpentry or Kitchen"
+                      list="trade-sections"
                       maxLength={150}
                       value={section.name}
                       aria-invalid={errors[sectionKey(si)] ? 'true' : undefined}
@@ -577,6 +583,7 @@ export default function EstimateEditor({ jobId, estimateId }) {
               </section>
             ))}
 
+            <datalist id="trade-sections">{TRADES.map((t) => <option key={t} value={t} />)}</datalist>
             {!approved ? (
               <button
                 type="button"

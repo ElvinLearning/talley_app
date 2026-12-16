@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Phone } from 'lucide-react'
 import Avatar from '../components/Avatar'
+import TeamLogins from '../components/TeamLogins'
 import { EmptyState, LoadError, Loading, Tag } from '../components/ui'
 import { api } from '../lib/api'
 
@@ -30,6 +31,8 @@ export default function CrewPage() {
     <div className="workspace">
       <h1 className="page-title">Crew</h1>
       <p className="mt-1 text-sm text-steel">{team ? `${members.length} ${members.length === 1 ? 'person' : 'people'} · ${assigned} open task${assigned === 1 ? '' : 's'} assigned` : 'Who owns what.'}</p>
+
+      <TeamLogins />
 
       {error ? <LoadError message={error} onRetry={load} /> : null}
       {!team && !error ? <Loading label="Loading crew…" /> : null}
