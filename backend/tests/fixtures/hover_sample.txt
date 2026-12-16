@@ -1,0 +1,48 @@
+Complete Measurements 1 Sample Road
+SAMPLETOWN, PA 19000
+PROPERTY ID: 1
+SUMMARY
+SIDING WASTE TOTALS
+Siding & Trim Only* Area Squares
+Zero Waste 500 ft² 5
++10% 550 ft² 5½
++18% 590 ft² 6
++ Openings < 20ft² Area Squares
+Zero Waste 600 ft² 6
++10% 660 ft² 6⅔
++18% 708 ft² 7⅓
+ROOF SUMMARY
+Roof Area Total Length
+Roof Facets 1,200 ft² 4 -
+Ridges / Hips - 1 30'
+Drip Edge/Perimeter - - 140' 6"
+Roof Pitch* Area Percentage
+6 / 12 1,200 ft² 100%
+Example Waste Factor Calculations
+Zero Waste +5% +10% +15% +20%
+Area 1,200 ft² 1,260 ft² 1,320 ft² 1,380 ft² 1,440 ft²
+Squares 12 12⅔ 13⅓ 13¾ 14½
+Footprint Area: 900 ft²
+FACADES
+Brick
+Facade Area Openings Shutters Vents
+BR-1 100 ft² - - -
+Total 100 ft² 0 0 0
+FACADES
+Stucco
+Facade Area Openings Shutters Vents
+STC-1 50 ft² - - -
+Total 50 ft² 0 0 0
+WG-1 36" x 60" 96" W-101 36" x 60" 96" 15 ft²
+WG-2 36" x 60" 96" W-102 36" x 60" 96" 15 ft²
+D-1 36" x 80"
+ROOF MEASUREMENTS
+Roof Length
+Ridges (RI) 30'
+Hips (H) -
+Valleys (V) -
+Rakes (RA) 40' 3"
+Eaves (E) 70' 1/2"
+Flashing (F)* 10'
+Step Flashing (SF)* -
+HOVER is the registered trademark of Hover Inc.

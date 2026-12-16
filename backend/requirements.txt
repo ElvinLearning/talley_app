@@ -5,3 +5,4 @@ httpx==0.28.1
 pillow==12.2.0
 python-multipart==0.0.22
 pytesseract==0.3.13
+pypdf==5.1.0
