@@ -1,7 +1,7 @@
 """Read a store name, total and date off a receipt photo.
 
-First choice: a free vision model on OpenRouter (when OPENROUTER_API_KEY is set),
-which handles crumpled, angled phone photos well. Backup: Tesseract on the server.
+Tesseract runs on the app server by default. An optional OpenRouter vision model
+requires explicit receipt-specific opt-in as well as a server key.
 Results are suggestions only: the person checks the fields before saving.
 Only models priced at zero are used, whatever AI_ALLOW_PAID_MODELS says.
 """
@@ -140,6 +140,10 @@ def _key():
     return os.environ.get("OPENROUTER_API_KEY", "").strip()
 
 
+def external_enabled():
+    return os.environ.get("TALLEY_RECEIPT_EXTERNAL_OCR") == "1" and bool(_key())
+
+
 def free_vision_models():
     if time.time() - _vision["at"] < 3600 and _vision["ids"]:
         return _vision["ids"]
@@ -221,10 +225,10 @@ def read_with_ai(data, tries=3):
 
 
 def suggest(data):
-    """AI first, Tesseract fills any gaps or takes over if AI is unavailable."""
+    """Keep receipt processing on the server unless external OCR is explicitly enabled."""
     ai = None
     try:
-        ai = read_with_ai(data)
+        ai = read_with_ai(data) if external_enabled() else None
     except Exception:
         ai = None
     if ai and all(ai.values()):
