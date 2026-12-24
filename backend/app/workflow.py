@@ -205,6 +205,9 @@ def estimate_save(id: int, payload: EstimateIn):
         estimate = require(conn, "estimates", id)
         if estimate["state"] != "draft" or estimate["version"] != payload.version:
             raise HTTPException(409, "Estimate changed or is approved. Reopen it before editing.")
+        prior = json.loads(estimate["document"])
+        if prior.get("estimate_format", "legacy") != "legacy" and "estimate_format" not in payload.model_fields_set:
+            raise HTTPException(409, "This estimate uses a newer format. Reopen it before editing.")
         document = calculate(payload)
         document["job"] = job_snapshot(conn, estimate["job_id"])
         if payload.scope is not None:
@@ -238,6 +241,8 @@ def price_history(exclude: int | None = None):
             if row["id"] == exclude:
                 continue
             document = json.loads(row["document"])
+            if document.get("estimate_format") == "restoration":
+                continue  # Insurance quote rates are not historical internal unit costs.
             for section in document.get("sections", []):
                 for line in section.get("lines", []):
                     try:

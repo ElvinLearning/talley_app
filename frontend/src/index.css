@@ -300,6 +300,7 @@
     'kind kind kind unit unit unit'
     'qty qty qty rate rate rate'
     'cost cost cost price price price'
+    'extras extras extras extras extras extras'
     'errors errors errors errors errors errors';
 }
 .est-line > .c-desc { grid-area: desc; }
@@ -311,6 +312,7 @@
 .est-line > .c-price { grid-area: price; padding: 0 8px; }
 .est-line > .c-remove { grid-area: remove; justify-self: end; align-self: end; }
 .est-line > .c-errors { grid-area: errors; }
+.est-line > .c-extras { grid-area: extras; }
 .est-line .cell-label {
   margin-bottom: 2px;
   padding-left: 8px;
@@ -337,6 +339,7 @@
     grid-template-areas:
       'desc desc desc desc desc desc remove'
       'kind qty unit rate cost price .'
+      'extras extras extras extras extras extras extras'
       'errors errors errors errors errors errors errors';
   }
   .est-line > .c-cost,
@@ -358,6 +361,7 @@
     align-items: start;
     grid-template-areas:
       'desc kind qty unit rate cost price remove'
+      'extras extras extras extras extras extras extras extras'
       'errors errors errors errors errors errors errors errors';
   }
   .est-line > .c-cost,

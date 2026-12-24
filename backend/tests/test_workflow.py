@@ -616,3 +616,71 @@ def test_phase1_acceptance_lead_to_worker_photo_update(client, monkeypatch):
     client.cookies.clear()
     monkeypatch.setenv("DEMO_SKIP_LOGIN", "1")
     assert upload().status_code == 403
+
+
+def test_restoration_exact_line_pricing_and_revision(client):
+    j = fixture_job(client)
+    e = client.post(f"/api/jobs/{j['id']}/estimates").json()
+    p = dict(version=1, estimate_format="restoration", markup_percent="0", tax_percent="0", tax_basis="none",
+             sections=[dict(name="Synthetic room",lines=[
+                dict(description="Test remove and replace",kind="material",quantity="12.5",unit="SF",
+                     unit_cost="7.00",quote_rate="8.40",remove_rate="1.60",line_tax="4.25",line_op="25.00"),
+                dict(description="Test labor",kind="labor",quantity="2",unit="HR",
+                     unit_cost="40",quote_rate="50",remove_rate="0",line_tax="0",line_op="20"),
+             ])])
+    response=client.put(f"/api/estimates/{e['id']}",json=p)
+    assert response.status_code == 200, response.text
+    d=response.json()["document"]
+    assert d["totals"]["total_cents"] == 27425
+    assert d["totals"]["cost_cents"] == 16750
+    preview=client.get(f"/api/estimates/{e['id']}/preview").json()["document"]
+    assert preview["estimate_format"]=="restoration"
+    line=preview["sections"][0]["lines"][0]
+    assert line["remove_rate"]=="1.60" and line["replace_rate"]=="8.40"
+    assert line["total_cents"]==15425 and line["op_cents"]==2500 and line["tax_cents"]==425
+    assert preview["sections"][0]["total_cents"]==27425
+    assert "Test remove and replace" not in client.get("/api/price-history").text
+    assert "Test remove and replace" not in client.get("/api/assistant/evidence?approved_only=false").text
+    assert client.put(f"/api/estimates/{e['id']}", json=pricing(2)).status_code==409
+    p["version"]=2; p["markup_percent"]="20"
+    assert client.put(f"/api/estimates/{e['id']}",json=p).status_code==422
+    p["markup_percent"]="0"; p["estimate_format"]="standard"
+    assert client.put(f"/api/estimates/{e['id']}",json=p).status_code==422
+    assert client.get(f"/api/estimates/{e['id']}").json()["document"]==d
+    assert client.post(f"/api/estimates/{e['id']}/approve",json={"version":2,"approved_by":"Test","note":"Synthetic"}).status_code==200
+    rev=client.post(f"/api/jobs/{j['id']}/estimates").json()
+    assert rev["document"]["estimate_format"]=="restoration"
+    assert rev["document"]["totals"]==d["totals"]
+
+
+@pytest.mark.parametrize("fmt",["standard","trade"])
+def test_new_proposal_format(client,fmt):
+    j=fixture_job(client)
+    e=client.post(f"/api/jobs/{j['id']}/estimates").json()
+    p=pricing(); p["estimate_format"]=fmt
+    if fmt=="standard":
+        p["markup_percent"]="0"
+        for line,rate in zip(p["sections"][0]["lines"],["78","3.90","300"]):
+            line["quote_rate"]=rate
+    response=client.put(f"/api/estimates/{e['id']}",json=p)
+    assert response.status_code==200, response.text
+    view=client.get(f"/api/estimates/{e['id']}/preview").json()["document"]
+    assert view["totals"]["total_cents"]==133740
+    line=view["sections"][0]["lines"][0]
+    if fmt=="standard":
+        assert line["selling_rate_cents"]==7800
+        assert "direct_cents" not in line and "op_cents" not in view["totals"]
+    else:
+        assert view["totals"]["direct_cents"]==109500
+        assert view["totals"]["op_cents"]==21900
+        assert view["sections"][0]["direct_cents"]==109500
+    assert "unit_cost" not in line
+
+def test_quote_rate_is_not_remarked_or_mistaken_for_internal_cost():
+    p=pricing();p.update(estimate_format="standard",markup_percent="0",tax_percent="0",tax_basis="none")
+    p["sections"]=[dict(name="Trade",lines=[dict(description="Synthetic quote",kind="material",quantity="1",unit="EA",unit_cost="75",quote_rate="100")])]
+    totals=calculate(EstimateIn(**p))["totals"]
+    assert totals["total_cents"]==10000 and totals["cost_cents"]==7500 and totals["markup_cents"]==2500
+    p["markup_percent"]="22.5"
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError): EstimateIn(**p)

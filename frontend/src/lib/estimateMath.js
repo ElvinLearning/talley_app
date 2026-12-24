@@ -10,6 +10,13 @@ export const KINDS = [
   { value: 'subcontractor', label: 'Subcontractor', plural: 'Subcontractors' },
 ]
 
+export const ESTIMATE_FORMATS = [
+  {value: 'legacy', label: 'Existing estimate (internal costs hidden)'},
+  {value: 'standard', label: 'Standard customer estimate'},
+  {value: 'restoration', label: 'Insurance restoration estimate'},
+  {value: 'trade', label: 'Trade-by-trade renovation proposal'},
+]
+
 export const TAX_BASES = [
   { value: 'none', label: 'No tax', short: '' },
   { value: 'materials', label: 'Materials (with markup)', short: 'of materials' },
@@ -39,6 +46,9 @@ export function totals(form) {
   let cost = 0n
   let markup = 0n
   let taxable = 0n
+  let explicitTax = 0n
+  const restoration = form.estimate_format === "restoration"
+  const quoted = restoration || form.estimate_format === "standard"
   const byKind = { labor: 0n, material: 0n, subcontractor: 0n }
   const sections = form.sections.map((section) => {
     let sectionCost = 0n
@@ -46,8 +56,13 @@ export function totals(form) {
     const lines = section.lines.map((line) => {
       const quantity = scaled(line.quantity, 3) ?? 0n
       const unitCost = scaled(line.unit_cost, 2) ?? 0n
+      const remove = restoration ? (scaled(line.remove_rate, 2) ?? 0n) : 0n
       const lineCost = halfUp(quantity * unitCost, 1000n)
-      const lineMarkup = halfUp(lineCost * markupRate, 10000n)
+      const quoteRate = scaled(line.quote_rate, 2) ?? 0n
+      const lineOp = restoration ? (scaled(line.line_op,2) ?? 0n) : 0n
+      const lineMarkup = quoted ? halfUp(quantity * (quoteRate + remove), 1000n) + lineOp - lineCost : halfUp(lineCost * markupRate, 10000n)
+      const lineTax = restoration ? (scaled(line.line_tax, 2) ?? 0n) : 0n
+      explicitTax += lineTax
       cost += lineCost
       markup += lineMarkup
       byKind[line.kind] = (byKind[line.kind] ?? 0n) + lineCost
@@ -56,11 +71,11 @@ export function totals(form) {
       }
       sectionCost += lineCost
       sectionPrice += lineCost + lineMarkup
-      return { cost: Number(lineCost), price: Number(lineCost + lineMarkup) }
+      return { cost: Number(lineCost), price: Number(lineCost + lineMarkup), ...(restoration ? { tax: Number(lineTax), total: Number(lineCost + lineMarkup + lineTax) } : {}) }
     })
-    return { lines, cost: Number(sectionCost), price: Number(sectionPrice) }
+    return { lines, cost: Number(sectionCost), price: Number(sectionPrice), ...(restoration ? {total: lines.reduce((sum, l) => sum + l.total, 0)} : {}) }
   })
-  const tax = halfUp(taxable * taxRate, 10000n)
+  const tax = restoration ? explicitTax : halfUp(taxable * taxRate, 10000n)
   return {
     sections,
     byKind: Object.fromEntries(Object.entries(byKind).map(([kind, value]) => [kind, Number(value)])),
@@ -103,6 +118,8 @@ export function validate(form) {
   put('scope', textError(form.scope, 10000, 'the scope of work'))
   put('markup_percent', numberError(form.markup_percent, { places: 2, min: 0, max: 1000, name: 'a markup, or 0' }))
   put('tax_percent', numberError(form.tax_percent, { places: 2, min: 0, max: 100, name: 'a tax rate, or 0' }))
+  if (form.estimate_format === "standard" && Number(form.markup_percent)) errors.estimate_format = "Standard quotes cannot add global markup."
+  if (form.estimate_format === "restoration" && (Number(form.markup_percent) || Number(form.tax_percent) || form.tax_basis !== "none")) errors.estimate_format = "Use explicit line tax and O&P only."
   if (String(form.notes ?? '').length > 5000) errors.notes = 'Keep notes under 5,000 characters'
   form.sections.forEach((section, si) => {
     put(sectionKey(si), textError(section.name, 150, 'a section name'))
@@ -114,6 +131,10 @@ export function validate(form) {
         numberError(line.quantity, { places: 3, min: 0, minExclusive: true, max: 1000000, name: 'a quantity' })
       )
       put(lineKey(si, li, 'unit_cost'), numberError(line.unit_cost, { places: 2, min: 0, max: 10000000, name: 'a unit cost, or 0' }))
+      if (['standard','restoration'].includes(form.estimate_format)) put(lineKey(si,li,'quote_rate'),numberError(line.quote_rate,{places:2,min:0,max:10000000,name:'a quoted rate, or 0'}))
+      if (form.estimate_format === 'restoration') {
+        for (const field of ['remove_rate','line_tax','line_op']) put(lineKey(si, li, field), numberError(line[field] ?? '0', {places: 2, min: 0, max: 10000000, name: 'an amount, or 0'}))
+      }
     })
   })
   return errors
@@ -146,6 +167,7 @@ export function normalNumber(value) {
 export function payloadOf(form, version) {
   return {
     version,
+    estimate_format: form.estimate_format ?? 'legacy',
     scope: form.scope.trim(),
     notes: form.notes,
     markup_percent: normalNumber(form.markup_percent),
@@ -159,19 +181,22 @@ export function payloadOf(form, version) {
         quantity: normalNumber(line.quantity),
         unit: line.unit.trim(),
         unit_cost: normalNumber(line.unit_cost),
+        ...(['standard','restoration'].includes(form.estimate_format) ? {quote_rate:normalNumber(line.quote_rate)} : {}),
+        ...(form.estimate_format === 'restoration' ? Object.fromEntries(['remove_rate','line_tax','line_op'].map(k=>[k,normalNumber(line[k] ?? '0')])) : {}),
       })),
     })),
   }
 }
 
-export const blankLine = () => ({ description: '', kind: 'labor', quantity: '1', unit: 'hour', unit_cost: '' })
+export const blankLine = () => ({ description: '', kind: 'labor', quantity: '1', unit: 'hour', unit_cost: '', quote_rate: '', remove_rate: '0', line_tax: '0', line_op: '0' })
 
 /** A line nobody has filled in yet (safe to replace rather than keep). */
-export const isBlankLine = (line) => !line.description.trim() && (scaled(line.unit_cost, 2) ?? 0n) === 0n
+export const isBlankLine = (line) => !line.description.trim() && (scaled(line.unit_cost, 2) ?? 0n) === 0n && (scaled(line.quote_rate, 2) ?? 0n) === 0n
 
 /** The editable part of a saved estimate document. */
 export function editable(document) {
   return {
+    estimate_format: document.estimate_format ?? 'legacy',
     scope: document.job.scope,
     markup_percent: document.markup_percent,
     tax_percent: document.tax_percent,
@@ -185,6 +210,10 @@ export function editable(document) {
         quantity: line.quantity,
         unit: line.unit,
         unit_cost: line.unit_cost,
+        quote_rate: line.quote_rate ?? '',
+        remove_rate: line.remove_rate ?? '0',
+        line_tax: line.line_tax ?? '0',
+        line_op: line.line_op ?? '0',
       })),
     })),
   }

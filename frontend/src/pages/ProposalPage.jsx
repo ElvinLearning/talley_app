@@ -56,6 +56,10 @@ export default function ProposalPage({ jobId, estimateId }) {
   }
 
   const { job, sections, totals, notes } = preview.document
+  const fmt = preview.document.estimate_format ?? "legacy"
+  const restoration = fmt === "restoration"
+  const trade = fmt === "trade"
+  const standard = fmt === "standard"
   const customer = job.customer
   const approved = preview.state === 'approved'
 
@@ -73,7 +77,7 @@ export default function ProposalPage({ jobId, estimateId }) {
       </div>
       <p className="no-print mx-auto mb-4 flex max-w-[8.5in] items-center gap-2 text-sm text-steel">
         <EyeOff size={15} className="shrink-0" aria-hidden="true" />
-        This is exactly what the client gets. Your costs and markup are not on it. Nothing is sent from here.
+        {restoration ? "Client preview includes quoted removal and replacement rates, line tax and overhead & profit." : trade ? "Client preview includes direct costs and overhead & profit as selected." : "Client preview excludes internal unit costs and markup."} Nothing is sent from here.
       </p>
 
       <article className="proposal card mx-auto max-w-[8.5in] px-5 py-7 sm:px-12 sm:py-12">
@@ -86,7 +90,7 @@ export default function ProposalPage({ jobId, estimateId }) {
             </div>
           </div>
           <div className="sm:text-right">
-            <h1 className="font-serif text-[32px] leading-none text-maroon">Estimate</h1>
+            <h1 className="font-serif text-[32px] leading-none text-maroon">{restoration ? "Restoration estimate" : trade ? "Renovation proposal" : "Estimate"}</h1>
             <dl className="tabular mt-2.5 space-y-0.5 text-sm">
               <div>
                 <dt className="inline text-steel">No. </dt>
@@ -150,13 +154,18 @@ export default function ProposalPage({ jobId, estimateId }) {
                 <tr key={row} className="border-b border-line align-top">
                   <td className="py-2.5 pr-3">
                     {line.description}
+                    {restoration && <span className="mt-1 block text-xs text-steel">
+                      Remove {dollars(Math.round(Number(line.remove_rate)*100))}/unit · Replace {dollars(Math.round(Number(line.replace_rate)*100))}/unit<br/>
+                      Tax {dollars(line.tax_cents)} · O&amp;P {dollars(line.op_cents)}
+                    </span>}
+                    {standard && <span className="mt-1 block text-xs text-steel">Selling rate: {dollars(line.selling_rate_cents)} / {line.unit}</span>}
                     <span className="block text-xs text-steel sm:hidden">
                       {line.quantity} {line.unit}
                     </span>
                   </td>
                   <td className="tabular hidden py-2.5 pr-3 text-right sm:table-cell">{line.quantity}</td>
                   <td className="hidden py-2.5 pr-3 sm:table-cell">{line.unit}</td>
-                  <td className="tabular whitespace-nowrap py-2.5 text-right">{dollars(line.price_cents)}</td>
+                  <td className="tabular whitespace-nowrap py-2.5 text-right">{dollars(restoration ? line.total_cents : trade ? line.direct_cents : line.price_cents)}</td>
                 </tr>
               ))}
             </tbody>
@@ -166,7 +175,7 @@ export default function ProposalPage({ jobId, estimateId }) {
                 <td colSpan={3} className="hidden py-2.5 pr-3 text-right text-steel sm:table-cell">
                   {section.name} subtotal
                 </td>
-                <td className="tabular whitespace-nowrap py-2.5 text-right font-semibold">{dollars(section.price_cents)}</td>
+                <td className="tabular whitespace-nowrap py-2.5 text-right font-semibold">{dollars(restoration ? section.total_cents : trade ? section.direct_cents : section.price_cents)}</td>
               </tr>
             </tfoot>
           </table>
@@ -174,9 +183,10 @@ export default function ProposalPage({ jobId, estimateId }) {
 
         <dl className="keep-together tabular ml-auto mt-6 max-w-xs space-y-1.5 border-t-2 border-ink pt-4">
           <div className="flex justify-between gap-6">
-            <dt>Subtotal</dt>
-            <dd>{dollars(totals.subtotal_cents)}</dd>
+            <dt>{restoration ? "Subtotal before tax (incl. O&P)" : trade ? "Direct construction cost" : "Subtotal"}</dt>
+            <dd>{dollars(trade ? totals.direct_cents : totals.subtotal_cents)}</dd>
           </div>
+          {trade && <div className="flex justify-between gap-6"><dt>Overhead &amp; profit</dt><dd>{dollars(totals.op_cents)}</dd></div>}
           <div className="flex justify-between gap-6">
             <dt>Tax</dt>
             <dd>{dollars(totals.tax_cents)}</dd>
@@ -191,11 +201,15 @@ export default function ProposalPage({ jobId, estimateId }) {
 
         {notes ? (
           <section className="keep-together mt-8">
-            <h2 className="eyebrow text-steel">Notes</h2>
+            <h2 className="eyebrow text-steel">{trade ? "Allowances and exclusions" : "Notes"}</h2>
             <p className="mt-1.5 whitespace-pre-wrap break-words leading-relaxed">{notes}</p>
           </section>
         ) : null}
 
+        {trade && <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2">
+          <p className="border-t border-ink pt-2 text-xs">Contractor signature / date</p>
+          <p className="border-t border-ink pt-2 text-xs">Client signature / date</p>
+        </div>}
         {preview.approved_by ? (
           <p className="keep-together mt-8 rounded-lg border border-line bg-paper px-4 py-3 text-sm">
             Approval recorded for <strong>{preview.approved_by}</strong> on {stampDate(preview.approved_at)}.
