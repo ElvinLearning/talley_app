@@ -20,6 +20,8 @@ def evidence(q: str = Query(default="", max_length=200), approved_only: bool = T
             (int(approved_only),)).fetchall()
         for row in rows:
             doc = json.loads(row["document"])
+            if doc.get("estimate_format") == "restoration":
+                continue  # These quoted rates are not verified internal costs.
             for section_index, section in enumerate(doc.get("sections", [])):
                 for line_index, line in enumerate(section.get("lines", [])):
                     try:

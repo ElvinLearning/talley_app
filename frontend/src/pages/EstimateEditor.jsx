@@ -4,7 +4,7 @@ import PriceHistorySheet from '../components/PriceHistorySheet'
 import { Alert, BackLink, Field, LoadError, Loading, Tag } from '../components/ui'
 import { request, send } from '../lib/api'
 import { DraftContext } from '../lib/DraftContext'
-import { KINDS, TAX_BASES, blankLine, editable, isBlankLine, lineKey, payloadOf, sectionKey, serverErrors, totals, validate } from '../lib/estimateMath'
+import { KINDS, ESTIMATE_FORMATS, TAX_BASES, blankLine, editable, isBlankLine, lineKey, payloadOf, sectionKey, serverErrors, totals, validate } from '../lib/estimateMath'
 import { dollars, savedAt, stampDate } from '../lib/format'
 import { href, navigate } from '../lib/router'
 
@@ -13,7 +13,7 @@ const TRADES = ['General requirements', 'Site work and demolition', 'Concrete an
   'Carpentry', 'Insulation and roofing', 'Doors and windows', 'Finishes (drywall, paint, flooring, tile)', 'Specialties',
   'Equipment', 'Cabinets and furnishings', 'Special construction', 'Conveying systems', 'Plumbing and HVAC', 'Electrical']
 
-const LINE_FIELDS = { description: 'Description', quantity: 'Quantity', unit: 'Unit', unit_cost: 'Unit cost' }
+const LINE_FIELDS = { description: 'Description', quantity: 'Quantity', unit: 'Unit', unit_cost: 'Unit cost', quote_rate: 'Quoted rate', remove_rate: 'Remove rate', line_tax: 'Line tax', line_op: 'Line overhead and profit' }
 
 /** Saved / unsaved / saving, always in the same place and never colour alone. */
 function SaveState({ approved, dirty, saving, failed, savedStamp }) {
@@ -49,6 +49,8 @@ function Row({ label, value, strong, note, tag }) {
 
 /** Pricing rules and the running total: what it costs you, then what the client sees. */
 function Summary({ form, sum, errors, change, touch, disabled }) {
+  const restoration = form.estimate_format === "restoration"
+  const standard = form.estimate_format === "standard"
   const basis = TAX_BASES.find((entry) => entry.value === form.tax_basis)
   const margin = sum.subtotal ? ((sum.markup / sum.subtotal) * 100).toFixed(1) : null
   return (
@@ -57,11 +59,12 @@ function Summary({ form, sum, errors, change, touch, disabled }) {
         <legend id="summary-title" className="section-title float-left mb-3 w-full">
           Pricing rules
         </legend>
+        {restoration ? <p className="clear-both text-sm text-steel">Enter internal budget cost separately from quoted removal/replacement rates, then the exact line tax and overhead &amp; profit. No global tax or markup is added.</p> : <>
         <div className="clear-both grid grid-cols-2 gap-3">
-          <Field label="Markup on cost (%)" inputMode="decimal" autoComplete="off" value={form.markup_percent} error={errors.markup_percent} onBlur={() => touch('markup_percent')} onChange={(event) => change({ ...form, markup_percent: event.target.value })} />
+          {!standard && <Field label="Markup on cost (%)" inputMode="decimal" autoComplete="off" value={form.markup_percent} error={errors.markup_percent} onBlur={() => touch('markup_percent')} onChange={(event) => change({ ...form, markup_percent: event.target.value })} />}
           <Field label="Tax rate (%)" inputMode="decimal" autoComplete="off" value={form.tax_percent} error={errors.tax_percent} onBlur={() => touch('tax_percent')} onChange={(event) => change({ ...form, tax_percent: event.target.value })} />
         </div>
-        {form.markup_percent !== '22.5' && <button type="button" className="btn-ghost"
+        {!standard && form.markup_percent !== '22.5' && <button type="button" className="btn-ghost"
           onClick={() => change({ ...form, markup_percent: '22.5' })}>Use Talley’s 22.5% rate</button>}
         <Field label="Tax applies to">
           <select className="field" value={form.tax_basis} onChange={(event) => change({ ...form, tax_basis: event.target.value })}>
@@ -72,7 +75,7 @@ function Summary({ form, sum, errors, change, touch, disabled }) {
             ))}
           </select>
         </Field>
-        <p className="text-xs text-steel">Talley’s combined overhead and profit rate is 22.5% on direct costs. Confirm tax treatment and rounding before sending a quote. The app currently rounds each line and the tax half up to the cent.</p>
+        <p className="text-xs text-steel">{standard ? "Customer rates are already selling prices; no further markup is added. Internal unit cost is for the job budget." : "Confirm the appropriate overhead, profit, and tax for this job before sending."} Amounts round half up to the cent.</p></>}
       </fieldset>
 
       <dl className="space-y-2 p-4">
@@ -85,7 +88,7 @@ function Summary({ form, sum, errors, change, touch, disabled }) {
         <div className="border-t border-line pt-2">
           <Row label="Total cost" value={dollars(sum.cost)} strong />
         </div>
-        <Row label={`Markup${form.markup_percent && !errors.markup_percent ? ` (${form.markup_percent}%)` : ''}`} value={`+ ${dollars(sum.markup)}`} note={margin ? `${margin}% of the selling price` : null} />
+        <Row label={restoration || standard ? "Selling price less internal cost" : `Markup${form.markup_percent && !errors.markup_percent ? ` (${form.markup_percent}%)` : ''}`} value={dollars(sum.markup)} note={margin ? `${margin}% of the selling price` : null} />
       </dl>
 
       <dl className="space-y-2 p-4">
@@ -177,6 +180,8 @@ export default function EstimateEditor({ jobId, estimateId }) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
+  const restoration = form?.estimate_format === "restoration"
+  const standard = form?.estimate_format === "standard"
   const approved = estimate?.state === 'approved'
   const sum = useMemo(() => (form ? totals(form) : null), [form])
   const problems = useMemo(() => (form ? validate(form) : {}), [form])
@@ -210,6 +215,16 @@ export default function EstimateEditor({ jobId, estimateId }) {
   const touch = (key) => setTouched((current) => (current[key] ? current : { ...current, [key]: true }))
   const setSection = (si, patch) => ({ ...form, sections: form.sections.map((section, i) => (i === si ? { ...section, ...patch } : section)) })
   const setLine = (si, li, field, value) => change(setSection(si, { lines: form.sections[si].lines.map((line, j) => (j === li ? { ...line, [field]: value } : line)) }))
+
+  function chooseFormat(next) {
+    const previous = form.estimate_format ?? 'legacy'
+    if (next === previous) return
+    const changesPricing = ['restoration','standard'].includes(next) || ['restoration','standard'].includes(previous)
+    if (changesPricing && form.sections.some(s=>s.lines.some(l=>!isBlankLine(l))) &&
+        !window.confirm('Switch pricing methods? Existing descriptions, quantities and internal costs stay; quoted rates, global markup/tax and restoration-only amounts will be cleared. Review every total before saving.')) return
+    const sections = form.sections.map(s=>({...s,lines:s.lines.map(l=>({...l,quote_rate:'',remove_rate:'0',line_tax:'0',line_op:'0'}))}))
+    change({...form, estimate_format:next, ...(changesPricing ? {sections, markup_percent:'0',tax_percent:'0',tax_basis:'none'} : {})}, 'Estimate format changed.')
+  }
 
   function addLine(si, line = blankLine()) {
     const lines = form.sections[si].lines
@@ -446,6 +461,19 @@ export default function EstimateEditor({ jobId, estimateId }) {
         >
           <fieldset disabled={approved} className="est-sections min-w-0 space-y-4">
             <legend className="sr-only">Estimate details</legend>
+            <section className="card space-y-3 p-4">
+              <Field label="Estimate format" error={errors.estimate_format}>
+                <select className="field" value={form.estimate_format} onChange={e=>chooseFormat(e.target.value)}>
+                  {ESTIMATE_FORMATS.map(f=><option key={f.value} value={f.value}>{f.label}</option>)}
+                </select>
+              </Field>
+              <p className="text-sm text-steel">
+                {restoration ? 'Room-by-room insurance pricing. The client PDF includes remove/replace rates, tax and overhead & profit per line. Review these figures before sharing.'
+                : form.estimate_format === 'trade' ? 'Trade sections, direct amounts, separate overhead & profit, allowances and exclusions. The client PDF intentionally discloses direct costs and overhead & profit.'
+                : form.estimate_format === 'standard' ? 'Customer-facing quantity, selling rate and amount. Internal costs and markup stay private.'
+                : 'Existing estimate format. Internal unit costs and markup stay private.'}
+              </p>
+            </section>
             <Field label="Estimated scope" hint={approved ? null : 'Printed at the top of the client estimate.'} error={errors.scope}>
               <textarea className="field max-h-72 min-h-[5.5rem]" style={{ fieldSizing: 'content' }} rows={3} maxLength={10000} value={form.scope} onBlur={() => touch('scope')} onChange={(event) => change({ ...form, scope: event.target.value })} />
             </Field>
@@ -468,7 +496,7 @@ export default function EstimateEditor({ jobId, estimateId }) {
                   </label>
                   <p className="tabular flex items-baseline gap-3 px-2 text-sm">
                     <span className="text-steel">Cost {dollars(sum.sections[si].cost)}</span>
-                    <span className="font-semibold">{dollars(sum.sections[si].price)}</span>
+                    <span className="font-semibold">{dollars(restoration ? sum.sections[si].total : sum.sections[si].price)}</span>
                   </p>
                   {form.sections.length > 1 && !approved ? (
                     <button
@@ -490,7 +518,7 @@ export default function EstimateEditor({ jobId, estimateId }) {
                   <span className="pl-2">Unit</span>
                   <span className="pr-2 text-right">Unit cost</span>
                   <span className="pr-2 text-right">Your cost</span>
-                  <span className="pr-2 text-right">Price</span>
+                  <span className="pr-2 text-right">{restoration ? "Total" : "Price"}</span>
                   <span />
                 </div>
 
@@ -544,8 +572,8 @@ export default function EstimateEditor({ jobId, estimateId }) {
                         <span data-testid="line-cost">{dollars(sum.sections[si].lines[li].cost)}</span>
                       </p>
                       <p className="c-price tabular text-sm font-semibold">
-                        <span className="cell-label label">Price</span>
-                        <span data-testid="line-price">{dollars(sum.sections[si].lines[li].price)}</span>
+                        <span className="cell-label label">{restoration ? "Total incl. tax" : "Price"}</span>
+                        <span data-testid="line-price">{dollars(restoration ? sum.sections[si].lines[li].total : sum.sections[si].lines[li].price)}</span>
                       </p>
                       <div className="c-remove">
                         {section.lines.length > 1 && !approved ? (
@@ -559,6 +587,12 @@ export default function EstimateEditor({ jobId, estimateId }) {
                           </button>
                         ) : null}
                       </div>
+                      {(restoration || standard) && <div className="c-extras grid grid-cols-1 gap-2 border-t border-line px-2 py-2 sm:grid-cols-3">
+                        {(restoration ? [['quote_rate','Replace rate / unit'],['remove_rate','Remove rate / unit'],['line_tax','Tax ($ / line)'],['line_op','O&P ($ / line)']] : [['quote_rate','Customer selling rate / unit']]).map(([key,label])=><label key={key} className="min-w-0">
+                          <span className="label block">{label}</span>
+                          <input {...cell(key,{numeric:true})} value={line[key] ?? (key==='quote_rate' ? '' : '0')} inputMode="decimal" />
+                        </label>)}
+                      </div>}
                       {lineErrors.length ? (
                         <p id={errorId} className="c-errors px-2 text-xs font-medium text-danger">
                           {lineErrors.map((field) => `${LINE_FIELDS[field]}: ${errors[lineKey(si, li, field)]}`).join(' · ')}
@@ -574,10 +608,10 @@ export default function EstimateEditor({ jobId, estimateId }) {
                       <Plus size={16} aria-hidden="true" />
                       Add line
                     </button>
-                    <button type="button" className="btn-quiet" onClick={() => setHistory(si)}>
+                    {!restoration && <button type="button" className="btn-quiet" onClick={() => setHistory(si)}>
                       <History size={16} aria-hidden="true" />
                       Add from past estimates
-                    </button>
+                    </button>}
                   </div>
                 ) : null}
               </section>
@@ -599,7 +633,7 @@ export default function EstimateEditor({ jobId, estimateId }) {
               </button>
             ) : null}
 
-            <Field label="Client-facing notes" hint={approved ? null : 'Optional. Printed under the totals on the client estimate.'} error={errors.notes}>
+            <Field label={form.estimate_format === "trade" ? "Allowances, exclusions & client notes" : "Client-facing notes"} hint={approved ? null : 'Optional. Printed under the totals on the client estimate.'} error={errors.notes}>
               <textarea className="field max-h-72 min-h-[5.5rem]" style={{ fieldSizing: 'content' }} rows={3} maxLength={5000} value={form.notes} onChange={(event) => change({ ...form, notes: event.target.value })} />
             </Field>
           </fieldset>

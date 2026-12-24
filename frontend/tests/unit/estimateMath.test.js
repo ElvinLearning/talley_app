@@ -117,3 +117,28 @@ test('the saved payload is trimmed and normalised', () => {
   assert.equal(payload.sections[0].lines[1].unit_cost, '3.25')
   assert.equal(payload.sections[0].lines[1].quantity, '100')
 })
+
+test('restoration line tax and O&P match the server without double counting', () => {
+  const form = { ...sample(), estimate_format: 'restoration', markup_percent:'0', tax_percent:'0', tax_basis:'none',
+    sections:[{name:'Synthetic room',lines:[
+      {description:'Test remove and replace',kind:'material',quantity:'12.5',unit:'SF',unit_cost:'7.00',quote_rate:'8.40',remove_rate:'1.60',line_tax:'4.25',line_op:'25.00'},
+      {description:'Test labor',kind:'labor',quantity:'2',unit:'HR',unit_cost:'40',quote_rate:'50',remove_rate:'0',line_tax:'0',line_op:'20'}
+    ]}]}
+  assert.deepEqual(validate(form), {})
+  const sum=totals(form)
+  assert.equal(sum.total,27425)
+  assert.equal(sum.cost,16750)
+  assert.equal(sum.sections[0].total,27425)
+  assert.equal(sum.sections[0].lines[0].total,15425)
+  assert.equal(payloadOf(form,1).sections[0].lines[0].line_tax,'4.25')
+  assert.ok(validate({...form,markup_percent:'20'}).estimate_format)
+})
+
+test('quoted selling rate does not add the legacy markup or change the job budget', () => {
+  const form={...sample(),estimate_format:'standard',markup_percent:'0',tax_percent:'0',tax_basis:'none',sections:[{name:'Trade',lines:[{description:'Synthetic quote',kind:'material',quantity:'1',unit:'EA',unit_cost:'75',quote_rate:'100'}]}]}
+  const sum=totals(form)
+  assert.equal(sum.cost,7500)
+  assert.equal(sum.total,10000)
+  assert.equal(sum.markup,2500)
+  assert.ok(validate({...form,markup_percent:'22.5'}).estimate_format)
+})
